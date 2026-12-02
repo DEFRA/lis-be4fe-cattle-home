@@ -2,9 +2,9 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.CattleApi.Tests;
+namespace Defra.Livestock.Be4Fe.Api.Tests.CattleApi;
 
-using Defra.Lis.Be4Fe.CattleApi;
+using Defra.Livestock.Be4Fe.CattleApi;
 using Microsoft.Extensions.Configuration;
 
 public sealed class CattleApiOptionsTest

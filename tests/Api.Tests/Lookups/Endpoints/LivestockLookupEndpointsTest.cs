@@ -2,17 +2,18 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.Lookups.Endpoints;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Lookups.Endpoints;
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Defra.Lis.Be4Fe.Api;
-using Defra.Lis.Be4Fe.Api.Authentication;
-using Defra.Lis.Be4Fe.Api.Foundation.Caching;
-using Defra.Lis.Be4Fe.Api.Middleware.Headers;
-using Defra.Lis.Be4Fe.CattleApi;
-using Defra.Lis.Be4Fe.Models.Lookups.Models;
+using Defra.Livestock.Be4Fe.Api;
+using Defra.Livestock.Be4Fe.Api.Authentication;
+using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
+using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Be4Fe.CattleApi;
+using Defra.Livestock.Be4Fe.Models.Lookups.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -131,7 +132,7 @@ public class LivestockLookupEndpointsTest
         payload.Data.Cph.ShouldBe("12/345/6789");
         payload.Data.Name.ShouldBe("Test Farm");
         payload.Data.KeeperName.ShouldBe("Test Keeper");
-        payload.Data.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        payload.Data.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         payload.Data.EndDate.ShouldBeNull();
         payload.Data.Active.ShouldBe(true);
         var mark = payload.Data.HerdMarks.ShouldHaveSingleItem();
@@ -395,7 +396,7 @@ public class LivestockLookupEndpointsTest
         holding.Name.ShouldBe("Oakfield Farm");
         holding.HoldingType.ShouldBe("AH");
         holding.KeeperName.ShouldBe("Oakfield Farmer");
-        holding.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        holding.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         holding.EndDate.ShouldBeNull();
         holding.Active.ShouldBe(true);
 
@@ -438,7 +439,7 @@ public class LivestockLookupEndpointsTest
         System.Text.Encoding.UTF8,
         "application/json");
 
-    private sealed class LookupTestFactory : WebApplicationFactory<Program>
+    private sealed class LookupTestFactory : ApiFactory
     {
         private const string TestApiKey = "test-api-key";
 
@@ -454,6 +455,7 @@ public class LivestockLookupEndpointsTest
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            base.ConfigureWebHost(builder);
             builder.UseSetting($"{ApiKeyAuthenticationOptions.SectionName}:Keys:0", TestApiKey);
             builder.ConfigureTestServices(services =>
             {
@@ -534,7 +536,7 @@ public class LivestockLookupEndpointsTest
                         HoldingType = "AH",
                         Address = ["1 Farm Lane", "Shrewsbury", "SY1 1AA"],
                         KeeperName = "Oakfield Farmer",
-                        StartDate = DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"),
+                        StartDate = DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture),
                         EndDate = null,
                         Active = true,
                     },
@@ -589,7 +591,7 @@ public class LivestockLookupEndpointsTest
                 HoldingType = "AH",
                 Address = ["1 Farm Lane", "Shrewsbury", "SY1 1AA"],
                 KeeperName = "Test Keeper",
-                StartDate = DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"),
+                StartDate = DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture),
                 EndDate = null,
                 Active = true,
                 HerdMarks = [new HoldingMarkResponse { Mark = "UK 123456", Species = ["Cattle"] }],

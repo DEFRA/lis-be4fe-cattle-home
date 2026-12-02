@@ -2,10 +2,10 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.Services;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 
-using Defra.Lis.Be4Fe.Api.Foundation.Caching;
-using Defra.Lis.Be4Fe.Api.Services;
+using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
+using Defra.Livestock.Be4Fe.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 

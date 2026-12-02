@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Models.Lookups.Models;
+namespace Defra.Livestock.Be4Fe.Models.Lookups.Models;
 
 /// <summary>
 /// Search, paging and sorting query parameters for the holdings lookup; passed through to the cattle API.

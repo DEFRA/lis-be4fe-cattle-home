@@ -2,9 +2,9 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Endpoints.Cphs;
+namespace Defra.Livestock.Be4Fe.Api.Endpoints.Cphs;
 
-using Defra.Lis.Be4Fe.Api;
+using Defra.Livestock.Be4Fe.Api;
 
 public static class OpenApiMetadata
 {

@@ -2,10 +2,10 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.CattleApi;
+namespace Defra.Livestock.Be4Fe.Api.Tests.CattleApi;
 
 using System.Net;
-using Defra.Lis.Be4Fe.Api;
+using Defra.Livestock.Be4Fe.Api;
 using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Operations.Http.Rest.Client;
 using Defra.Livestock.Sdk.Api.Strategies.Operations.Http.Rest.Client;
 using Microsoft.AspNetCore.Hosting;
@@ -55,10 +55,11 @@ public sealed class CattleApiRequestHeadersTest
         handler.Requests.ShouldBeEmpty();
     }
 
-    private sealed class HeaderCaptureFactory(StubHttpMessageHandler handler) : WebApplicationFactory<Program>
+    private sealed class HeaderCaptureFactory(StubHttpMessageHandler handler) : ApiFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            base.ConfigureWebHost(builder);
             builder.UseSetting("CattleApi:BaseUrl", "http://cattle-api.test/");
             builder.UseSetting("CattleApi:ApiKey", "configured-key");
             builder.UseSetting("ApiKeyAuthentication:Keys:0", "inbound-key");

@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.CattleApi.Dto;
+namespace Defra.Livestock.Be4Fe.CattleApi.Dto;
 
 /// <summary>
 /// The cattle API's holding detailed response (camelCase JSON).

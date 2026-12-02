@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.CattleApi.Dto;
+namespace Defra.Livestock.Be4Fe.CattleApi.Dto;
 
 /// <summary>
 /// One holding from the cattle API's paginated holdings search response (camelCase JSON).

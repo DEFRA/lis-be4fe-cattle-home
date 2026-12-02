@@ -2,17 +2,24 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Exceptions;
+namespace Defra.Livestock.Be4Fe.Api.Exceptions;
 
-using Defra.Lis.Be4Fe.Api.Middleware.Headers;
-using Defra.Lis.Be4Fe.Api.Utils.Logging;
-using Defra.Lis.Be4Fe.CattleApi;
+using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Be4Fe.Api.Utils.Logging;
+using Defra.Livestock.Be4Fe.CattleApi;
+using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Exceptions;
+using Defra.Livestock.Sdk.Core.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Serilog.Context;
+using CattleApiUnavailableException = Defra.Livestock.Be4Fe.CattleApi.ServiceUnavailableException;
+using CoreServiceUnavailableException = Defra.Livestock.Sdk.Core.Exceptions.ServiceUnavailableException;
 
 public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : IExceptionHandler
 {
+    private const string UnexpectedErrorDetail = "An unexpected error occurred.";
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
@@ -23,10 +30,15 @@ public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> log
             NotFoundException or HoldingNotFoundException or CattleNotFoundException or UserNotFoundException
                 => (StatusCodes.Status404NotFound, "Not Found", "https://httpstatuses.com/404"),
             ConflictException or UserConflictException => (StatusCodes.Status409Conflict, "Conflict", "https://httpstatuses.com/409"),
+
+            // A request ASP.NET cannot read or bind. In Development it throws this rather than answering itself, and the
+            // exception carries the status it would have used (400, 408, 413, 415).
+            BadHttpRequestException badRequest
+                => (badRequest.StatusCode, ReasonPhrases.GetReasonPhrase(badRequest.StatusCode), $"https://httpstatuses.com/{badRequest.StatusCode}"),
             BusinessRuleException => (StatusCodes.Status400BadRequest, "Bad Request", "https://httpstatuses.com/400"),
             ArgumentException => (StatusCodes.Status400BadRequest, "Bad Request", "https://httpstatuses.com/400"),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "Forbidden", "https://httpstatuses.com/403"),
-            ServiceUnavailableException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable", "https://httpstatuses.com/503"),
+            CoreServiceUnavailableException or CattleApiUnavailableException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable", "https://httpstatuses.com/503"),
             _ => (StatusCodes.Status500InternalServerError, "Internal Server Error", "https://httpstatuses.com/500"),
         };
 
@@ -56,7 +68,9 @@ public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> log
             Status = statusCode,
             Title = title,
             Type = type,
-            Detail = exception.Message,
+
+            // An unmapped exception's message can expose internals (configuration keys, host names), so it is only logged.
+            Detail = statusCode == StatusCodes.Status500InternalServerError ? UnexpectedErrorDetail : exception.Message,
             Instance = httpContext.Request.Path,
             Extensions =
             {

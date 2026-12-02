@@ -2,12 +2,12 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.Authentication;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Authentication;
 
 using System.Net;
-using Defra.Lis.Be4Fe.Api;
-using Defra.Lis.Be4Fe.Api.Authentication;
-using Defra.Lis.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Be4Fe.Api;
+using Defra.Livestock.Be4Fe.Api.Authentication;
+using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -79,10 +79,11 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
         return client;
     }
 
-    public sealed class KeyedFactory : WebApplicationFactory<Program>
+    public sealed class KeyedFactory : ApiFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            base.ConfigureWebHost(builder);
             builder.UseSetting($"{ApiKeyAuthenticationOptions.SectionName}:Keys:0", TestAuthentication.ApiKey);
         }
     }
