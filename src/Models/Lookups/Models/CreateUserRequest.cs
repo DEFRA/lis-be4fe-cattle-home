@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Models.Lookups.Models;
+namespace Defra.Livestock.Be4Fe.Models.Lookups.Models;
 
 /// <summary>
 /// The identity provider claims used to create (or refresh) a user account. Bound from the snake_case body

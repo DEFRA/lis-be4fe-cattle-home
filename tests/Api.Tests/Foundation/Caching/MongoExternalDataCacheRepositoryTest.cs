@@ -2,11 +2,11 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.Foundation.Caching;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Foundation.Caching;
 
 using System.Reflection;
-using Defra.Lis.Be4Fe.Api.Foundation.Caching;
-using Defra.Lis.Be4Fe.Api.Utils.Mongo;
+using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
+using Defra.Livestock.Be4Fe.Api.Utils.Mongo;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
 
@@ -99,6 +99,11 @@ public sealed class MongoExternalDataCacheRepositoryTest
         public int ReplaceCount { get; private set; }
 
         public IMongoClient GetClient()
+        {
+            throw new NotSupportedException();
+        }
+
+        public IMongoDatabase GetDatabase()
         {
             throw new NotSupportedException();
         }

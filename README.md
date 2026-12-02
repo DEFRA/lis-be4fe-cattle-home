@@ -42,9 +42,7 @@ See [HUB-ARCHITECTURE.md](https://github.com/DEFRA/lis-dev/blob/main/HUB-ARCHITE
 - `src/Integrations/CattleApi` is the client for `lis-api-cattle`
 - `src/Models` holds the shared response models
 - `tests/Api.Tests` holds the unit and endpoint tests
-- `tests/Endpoints` holds `.http` requests for every `/api` endpoint (see [Running tests](#running-tests))
 - `compose.yml` starts MongoDB and this API on their own
-- `build.cake` and `base.cake` are the Cake build scripts
 
 ### Endpoints
 
@@ -63,7 +61,8 @@ Paths under `/api` need the `x-api-key` and `x-cdp-request-id` headers.
 | `GET /api/cphs/{county}/{parish}/{holding}/cattle?eartag=&breed=&sex=` | Live cattle on a CPH, optionally filtered |
 | `GET /api/cattle/{cattleId}` | Cattle details, from the MongoDB cache first. `404` if the animal is unknown |
 
-Errors use problem details.
+Errors use problem details, except for a missing `x-cdp-request-id` header (see [Correlation ID](#correlation-id)).
+Every `/api` endpoint returns `401` without a valid key, and `503` if `lis-api-cattle` cannot be reached or times out.
 
 ### Correlation ID
 
@@ -74,9 +73,12 @@ The value is returned on the response and as `correlationId` in error problem de
 on every log line, and sent on to `lis-api-cattle`. When calling the API by hand, send your own, for example
 `-H 'x-cdp-request-id: local-test-1'`.
 
+The OpenAPI document declares the header on every `/api` operation with a fixed example value, which Scalar fills in.
+Change it for each request if you need to tell your calls apart in the logs.
+
 ## Prerequisites
 
-- The .NET SDK named in `global.json` (10.0.0 or later; check with `dotnet --version`)
+- The .NET SDK named in `global.json` (10.0.100 or later; check with `dotnet --version`)
 - Docker with Docker Compose
 - A local clone of [lis-dev](https://github.com/DEFRA/lis-dev) (recommended, see [Running with lis-dev](#running-with-lis-dev-recommended))
 
@@ -148,8 +150,9 @@ dotnet run --project src/Api --launch-profile Development   # http://localhost:8
 ```
 
 `/health` and `/scalar/v1` work without any other service, because the cattle API options are only checked when a
-lookup is made. The `/api` endpoints need MongoDB on `127.0.0.1:27017` and `lis-api-cattle` on
-`http://localhost:5019` (change `CattleApi__BaseUrl` if it runs elsewhere).
+lookup is made. The `/api` endpoints need `lis-api-cattle` on `http://localhost:5019` (change `CattleApi__BaseUrl`
+if it runs elsewhere). Only cattle details use MongoDB, on `127.0.0.1:27017`. If it is down, the API logs a warning
+and reads from `lis-api-cattle` instead, after waiting for the MongoDB connection to time out.
 
 To run this API and MongoDB together in containers, without lis-dev:
 
@@ -199,32 +202,13 @@ whatever the configuration says.
 ## Running tests
 
 ```bash
-dotnet test be4fe-cattle-home.slnx      # unit and endpoint tests
+dotnet test                             # unit and endpoint tests
 dotnet format be4fe-cattle-home.slnx    # format the code; the build also runs StyleCop and Sonar analysers
 ```
 
 `tests/Api.Tests` covers authentication, the correlation ID check, error handling, the cattle API client, caching
 and every endpoint. The endpoint tests run in memory with the cattle API client and the MongoDB cache replaced, so
 they need no Docker or database.
-
-### Endpoint requests (`tests/Endpoints`)
-
-`tests/Endpoints` holds JetBrains HTTP client requests, with asserts, for every `/api` endpoint, grouped by area
-(`cphs`, `cattle`, `users`, `health`). `security/Security.http` checks that a missing or wrong `x-api-key` gives
-`401` and that a missing `x-cdp-request-id` gives `400 missing_header`. Run them from the IDE or with `ijhttp`:
-
-```bash
-cd tests/Endpoints
-ijhttp --env-file http-client.env.json --env local health/Health.http users/Users.http cphs/Cphs.http cattle/Cattle.http security/Security.http
-```
-
-- `local` expects this API on 8085, the port of the `Development` launch profile. The lis-dev stack runs it on 8087
-  instead, so to test that, set `host` to `http://localhost:8087` in `http-client.env.json`. It also expects `lis-api-cattle` on 5019 and lis-fake-service on 3000, using the Oakfield fixtures.
-- `dev-operational` runs the same requests through a local `lis-api-cattle` that calls KRDS and CADS in CDP dev. See
-  "Running locally against CDP dev" in the lis-api-cattle README. Replace the placeholder `cph`, `cattleId` and
-  `subject` with identifiers that exist in dev, and do not commit responses, because they contain real keeper data.
-
-Cattle details are cached in MongoDB, so clear the cache before checking that a cattle details call reaches the upstream.
 
 End-to-end journeys are covered by [lis-journey-tests](https://github.com/DEFRA/lis-journey-tests).
 
@@ -236,11 +220,13 @@ End-to-end journeys are covered by [lis-journey-tests](https://github.com/DEFRA/
 
 ## Pipelines
 
-Build, versioning and publishing run in GitHub Actions (`.github/workflows`) using Cake scripts (`*.cake`):
+Build, versioning and publishing run in GitHub Actions (`.github/workflows`) using the shared composite actions from
+[lis-github-actions](https://github.com/DEFRA/lis-github-actions):
 
-- **Pull request to `main`**: format, build and test, Sonar analysis, version check
-- **Push to a `feature/` or `hotfix/` branch**: prerelease build and tag
-- **Merge to `main`**: release tag, then publish the container image to CDP
+- **Pull request to `main`**: version, build and test, Sonar analysis
+- **Push to a `feature/` or `hotfix/` branch**: prerelease build and test, Sonar analysis, then a prerelease tag if the quality gate passes
+- **Merge to `main`**: build and test, Sonar analysis, then a release tag if the quality gate passes
+- **Version tag pushed** (`*.*.*`): publish the container image to CDP, using the `release` GitHub environment
 
 Versions come from git tags (SemVer). The `Dockerfile` runs the tests and publishes the API.
 
@@ -257,7 +243,7 @@ rather than merging `main` in. Incomplete work goes behind a feature flag.
 ## Contributing to this project
 
 - Follow the [Defra software development standards](https://github.com/DEFRA/software-development-standards).
-- Before you push, run `dotnet format be4fe-cattle-home.slnx` and `dotnet test be4fe-cattle-home.slnx`. Fix StyleCop and Sonar warnings rather than suppress them.
+- Before you push, run `dotnet format be4fe-cattle-home.slnx` and `dotnet test`. Fix StyleCop and Sonar warnings rather than suppress them.
 - Open a pull request against `main` using the PR template. CI must pass and the Sonar quality gate must be green before merge.
 
 ## Licence

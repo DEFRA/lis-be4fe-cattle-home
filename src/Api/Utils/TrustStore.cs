@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Utils;
+namespace Defra.Livestock.Be4Fe.Api.Utils;
 
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
@@ -11,7 +11,7 @@ using System.Security.Cryptography.X509Certificates;
 [ExcludeFromCodeCoverage]
 public static class TrustStore
 {
-    public static void LoadCustomTrustStoreFromEnvironment(this IServiceCollection _)
+    public static void LoadCustomTrustStoreFromEnvironment(this IServiceCollection sc)
     {
         var certificates = GetCertificates();
         AddCertificates(certificates);

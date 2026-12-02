@@ -2,10 +2,10 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Foundation.Caching;
+namespace Defra.Livestock.Be4Fe.Api.Foundation.Caching;
 
 using System.Text.Json;
-using Defra.Lis.Be4Fe.Api.Utils.Mongo;
+using Defra.Livestock.Be4Fe.Api.Utils.Mongo;
 using MongoDB.Driver;
 
 public sealed class MongoExternalDataCacheRepository : IExternalDataCacheRepository

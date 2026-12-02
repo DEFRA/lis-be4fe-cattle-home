@@ -2,14 +2,18 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.Exceptions;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Exceptions;
 
 using System.Text.Json;
-using Defra.Lis.Be4Fe.Api.Exceptions;
-using Defra.Lis.Be4Fe.Api.Middleware.Headers;
-using Defra.Lis.Be4Fe.CattleApi;
+using Defra.Livestock.Be4Fe.Api.Exceptions;
+using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Be4Fe.CattleApi;
+using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Exceptions;
+using Defra.Livestock.Sdk.Core.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using CattleApiUnavailableException = Defra.Livestock.Be4Fe.CattleApi.ServiceUnavailableException;
+using CoreServiceUnavailableException = Defra.Livestock.Sdk.Core.Exceptions.ServiceUnavailableException;
 
 public sealed class ApiExceptionHandlerTest
 {
@@ -21,7 +25,12 @@ public sealed class ApiExceptionHandlerTest
         { new UserNotFoundException("unknown-user"), StatusCodes.Status404NotFound, "Not Found" },
         { new ConflictException("duplicate"), StatusCodes.Status409Conflict, "Conflict" },
         { new UserConflictException("0b6f2f0e-3c1a-4e8e-9d4b-2f6a1c9e7d51"), StatusCodes.Status409Conflict, "Conflict" },
-        { new ServiceUnavailableException("try again later", new HttpRequestException()), StatusCodes.Status503ServiceUnavailable, "Service Unavailable" },
+        { new CattleApiUnavailableException("try again later", new HttpRequestException()), StatusCodes.Status503ServiceUnavailable, "Service Unavailable" },
+        { new CoreServiceUnavailableException("try again later"), StatusCodes.Status503ServiceUnavailable, "Service Unavailable" },
+        { new BadHttpRequestException("unreadable body"), StatusCodes.Status400BadRequest, "Bad Request" },
+        { new BadHttpRequestException("too slow", StatusCodes.Status408RequestTimeout), StatusCodes.Status408RequestTimeout, "Request Timeout" },
+        { new BadHttpRequestException("too large", StatusCodes.Status413PayloadTooLarge), StatusCodes.Status413PayloadTooLarge, "Payload Too Large" },
+        { new BadHttpRequestException("wrong type", StatusCodes.Status415UnsupportedMediaType), StatusCodes.Status415UnsupportedMediaType, "Unsupported Media Type" },
         { new BusinessRuleException("invalid"), StatusCodes.Status400BadRequest, "Bad Request" },
         { new ArgumentException("bad argument"), StatusCodes.Status400BadRequest, "Bad Request" },
         { new UnauthorizedAccessException("denied"), StatusCodes.Status403Forbidden, "Forbidden" },
@@ -48,7 +57,9 @@ public sealed class ApiExceptionHandlerTest
         var problem = document.RootElement;
         problem.GetProperty("status").GetInt32().ShouldBe(expectedStatus);
         problem.GetProperty("title").GetString().ShouldBe(expectedTitle);
-        problem.GetProperty("detail").GetString().ShouldBe(exception.Message);
+        problem.GetProperty("type").GetString().ShouldBe($"https://httpstatuses.com/{expectedStatus}");
+        problem.GetProperty("detail").GetString().ShouldBe(
+            expectedStatus == StatusCodes.Status500InternalServerError ? "An unexpected error occurred." : exception.Message);
         problem.GetProperty("instance").GetString().ShouldBe("/api/test");
         problem.GetProperty("traceId").GetString().ShouldBe("trace-123");
     }

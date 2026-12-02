@@ -2,17 +2,17 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Lis.Be4Fe.Api.Tests.Lookups.Endpoints;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Lookups.Endpoints;
 
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Defra.Lis.Be4Fe.Api;
-using Defra.Lis.Be4Fe.Api.Authentication;
-using Defra.Lis.Be4Fe.Api.Foundation.Caching;
-using Defra.Lis.Be4Fe.Api.Middleware.Headers;
-using Defra.Lis.Be4Fe.CattleApi;
-using Defra.Lis.Be4Fe.Models.Lookups.Models;
+using Defra.Livestock.Be4Fe.Api;
+using Defra.Livestock.Be4Fe.Api.Authentication;
+using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
+using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Be4Fe.CattleApi;
+using Defra.Livestock.Be4Fe.Models.Lookups.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -438,7 +438,7 @@ public class LivestockLookupEndpointsTest
         System.Text.Encoding.UTF8,
         "application/json");
 
-    private sealed class LookupTestFactory : WebApplicationFactory<Program>
+    private sealed class LookupTestFactory : ApiFactory
     {
         private const string TestApiKey = "test-api-key";
 
@@ -454,6 +454,7 @@ public class LivestockLookupEndpointsTest
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            base.ConfigureWebHost(builder);
             builder.UseSetting($"{ApiKeyAuthenticationOptions.SectionName}:Keys:0", TestApiKey);
             builder.ConfigureTestServices(services =>
             {
