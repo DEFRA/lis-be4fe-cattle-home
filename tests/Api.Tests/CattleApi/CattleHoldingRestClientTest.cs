@@ -4,6 +4,8 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Tests.CattleApi;
 
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Defra.Livestock.Be4Fe.CattleApi;
@@ -92,7 +94,7 @@ public sealed class CattleHoldingRestClientTest
         new HttpRequestException("Name or service not known (cattle-api.test:80)"),
         new TaskCanceledException(
             "The request was canceled due to the configured HttpClient.Timeout.",
-            new TimeoutException())
+            new TimeoutException()),
     ];
 
     public static TheoryData<string> CattleApiCalls =>
@@ -102,7 +104,7 @@ public sealed class CattleHoldingRestClientTest
         "cattle search",
         "cattle details",
         "user details",
-        "create user"
+        "create user",
     ];
 
     [Fact]
@@ -171,14 +173,14 @@ public sealed class CattleHoldingRestClientTest
         details.Name.ShouldBe("Oakfield Farm");
         details.HoldingType.ShouldBe("AH");
         details.KeeperName.ShouldBe("Oakfield Farmer");
-        details.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        details.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         details.EndDate.ShouldBeNull();
         details.Active.ShouldBe(true);
         details.Address.ShouldBe(["Oakfield Farm", "Church Lane", "Shrewsbury", "Shropshire", "SY4 1AB", "England"]);
         details.CorrespondenceAddress.ShouldBe(["PO Box 1", "Shrewsbury", "SY1 1AA"]);
         var mark = details.HerdMarks.ShouldHaveSingleItem();
         mark.Mark.ShouldBe("UK 324537");
-        mark.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        mark.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         mark.EndDate.ShouldBeNull();
         mark.Species.ShouldBe(["Cattle"]);
         details.AllowedSpecies.ShouldBe(["Cattle"]);
@@ -285,7 +287,7 @@ public sealed class CattleHoldingRestClientTest
         holding.Address.ShouldBe(["Oakfield Farm", "Church Lane", "Shrewsbury", "Shropshire", "SY4 1AB", "England"]);
         holding.CorrespondenceAddress.ShouldBe(["PO Box 1", "Shrewsbury", "SY1 1AA"]);
         holding.KeeperName.ShouldBe("Oakfield Farmer");
-        holding.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        holding.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         holding.EndDate.ShouldBeNull();
         holding.Active.ShouldBe(true);
     }
@@ -803,6 +805,10 @@ public sealed class CattleHoldingRestClientTest
     }
 
     [Theory]
+    [SuppressMessage(
+        "Usage",
+        "xUnit1045:Avoid using TheoryData type arguments that are not serializable",
+        Justification = "Exception instances cannot be natively serialized by xUnit but are required for this test state.")]
     [MemberData(nameof(TransportFailures))]
     public async Task GetHoldingDetailsAsync_ThrowsServiceUnavailable_WhenTheCattleApiCannotBeReached(Exception failure)
     {
