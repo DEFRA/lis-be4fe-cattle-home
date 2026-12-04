@@ -6,7 +6,7 @@ namespace Defra.Livestock.Be4Fe.Api.Middleware;
 
 using System.Text.Json.Nodes;
 using Defra.Livestock.Be4Fe.Api.MetaData;
-using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Sdk.Core.Middleware.Headers;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 

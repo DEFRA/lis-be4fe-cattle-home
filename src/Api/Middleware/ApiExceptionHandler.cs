@@ -1,0 +1,97 @@
+// <copyright file="ApiExceptionHandler.cs" company="Defra">
+// Copyright (c) Defra. All rights reserved.
+// </copyright>
+
+namespace Defra.Livestock.Be4Fe.Api.Middleware;
+
+using Defra.Livestock.Be4Fe.Api.Exceptions;
+using Defra.Livestock.Be4Fe.Api.Utils.Logging;
+using Defra.Livestock.Sdk.Core.Exceptions;
+using Defra.Livestock.Sdk.Core.Middleware.Headers;
+using Defra.Livestock.Sdk.Strategies.Exceptions;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Serilog.Context;
+
+public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : IExceptionHandler
+{
+    private const string UnexpectedErrorDetail = "An unexpected error occurred.";
+
+    public async ValueTask<bool> TryHandleAsync(
+        HttpContext httpContext,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        var (statusCode, title, type) = exception switch
+        {
+            NotFoundException or HoldingNotFoundException or CattleNotFoundException or UserNotFoundException
+                => (StatusCodes.Status404NotFound, "Not Found", "https://httpstatuses.com/404"),
+            ConflictException or UserConflictException => (StatusCodes.Status409Conflict, "Conflict",
+                "https://httpstatuses.com/409"),
+            BusinessRuleException => (StatusCodes.Status400BadRequest, "Bad Request", "https://httpstatuses.com/400"),
+            ArgumentException => (StatusCodes.Status400BadRequest, "Bad Request", "https://httpstatuses.com/400"),
+
+            // A request ASP.NET cannot read or bind. In Development it throws this rather than answering itself, and the
+            // exception carries the status it would have used (400, 408, 413, 415).
+            BadHttpRequestException badRequest
+                => (badRequest.StatusCode, ReasonPhrases.GetReasonPhrase(badRequest.StatusCode),
+                    $"https://httpstatuses.com/{badRequest.StatusCode}"),
+            UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "Forbidden",
+                "https://httpstatuses.com/403"),
+            ServiceUnavailableException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable",
+                "https://httpstatuses.com/503"),
+            _ => (StatusCodes.Status500InternalServerError, "Internal Server Error", "https://httpstatuses.com/500"),
+        };
+
+        // Put useful values into the Serilog LogContext (works with Enrich.FromLogContext()). The correlation
+        // middleware's scope has already unwound here, so the ID is read from the header it enforced.
+        var correlationId = httpContext.Request.Headers[RequestHeaderNames.CdpRequestId].ToString();
+
+        // The route template, not the raw path: the path can carry the Defra ID subject.
+        var path = LoggableRequestPath.For(httpContext);
+        using (LogContext.PushProperty("CorrelationId", correlationId))
+        using (LogContext.PushProperty("TraceId", httpContext.TraceIdentifier))
+        using (LogContext.PushProperty("Path", path))
+        using (LogContext.PushProperty("StatusCode", statusCode))
+        {
+            if (statusCode >= 500)
+            {
+                LogUnhandledExceptionWhileProcessingRequestMethodPath(httpContext.Request.Method, path, exception);
+            }
+            else
+            {
+                LogRequestFailedWithStatusCodeTitleForMethodPath(
+                    statusCode,
+                    title,
+                    httpContext.Request.Method,
+                    path,
+                    exception);
+            }
+        }
+
+        var problem = new ProblemDetails
+        {
+            Status = statusCode,
+            Title = title,
+            Type = type,
+
+            // An unmapped exception's message can expose internals (configuration keys, host names), so it is only logged.
+            Detail = statusCode == StatusCodes.Status500InternalServerError ? UnexpectedErrorDetail : exception.Message,
+            Instance = httpContext.Request.Path,
+            Extensions = { ["traceId"] = httpContext.TraceIdentifier, ["correlationId"] = correlationId, },
+        };
+
+        httpContext.Response.StatusCode = statusCode;
+
+        // The exception handler clears response headers, so echo the correlation ID again.
+        if (!string.IsNullOrEmpty(correlationId))
+        {
+            httpContext.Response.Headers[RequestHeaderNames.CdpRequestId] = correlationId;
+        }
+
+        await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
+
+        return true; // exception handled
+    }
+}

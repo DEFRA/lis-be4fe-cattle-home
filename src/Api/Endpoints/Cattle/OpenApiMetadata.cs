@@ -4,11 +4,9 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Endpoints.Cattle;
 
-using Defra.Livestock.Be4Fe.Api;
-
 public static class OpenApiMetadata
 {
-    public const string Tag = nameof(RouteNames.Cattle);
+    public const string Tag = nameof(Constants.RouteNames.Cattle);
 
     public static class GetCattleDetails
     {

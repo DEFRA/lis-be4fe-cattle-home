@@ -38,9 +38,7 @@ See [HUB-ARCHITECTURE.md](https://github.com/DEFRA/lis-dev/blob/main/HUB-ARCHITE
 
 ### Structure
 
-- `src/Api` is the application: endpoints, authentication, middleware, services and caching
-- `src/Integrations/CattleApi` is the client for `lis-api-cattle`
-- `src/Models` holds the shared response models
+- `src/Api` is the application: endpoints, authentication, middleware, services, caching and models
 - `tests/Api.Tests` holds the unit and endpoint tests
 - `compose.yml` starts MongoDB and this API on their own
 

@@ -5,7 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Utils.Mongo;
 
 using System.Diagnostics.CodeAnalysis;
-using Defra.Livestock.Be4Fe.Api.Config;
+using Defra.Livestock.Be4Fe.Api.Configuration;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
@@ -15,7 +15,7 @@ public class MongoDbClientFactory : IMongoDbClientFactory
     private readonly IMongoDatabase mongoDatabase;
     private readonly MongoClient client;
 
-    public MongoDbClientFactory(IOptions<MongoConfig> config)
+    public MongoDbClientFactory(IOptions<MongoOptions> config)
     {
         var uri = config.Value.DatabaseUri;
         var databaseName = config.Value.DatabaseName;

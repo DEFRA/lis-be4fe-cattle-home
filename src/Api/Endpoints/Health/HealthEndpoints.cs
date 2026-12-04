@@ -9,13 +9,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using HealthStatusModel = Defra.Livestock.Be4Fe.Models.Health.HealthStatus;
+using HealthStatusModel = Defra.Livestock.Be4Fe.Api.Models.Health.HealthStatus;
 
 public static class HealthEndpoints
 {
     public static RouteHandlerBuilder UseHealthEndpoints(this IEndpointRouteBuilder app)
     {
-        return app.MapGet(RouteNames.Health, GetHealthRoute)
+        return app.MapGet(Constants.RouteNames.Health, GetHealthRoute)
             .WithName(OpenApiMetadata.Get.Name)
             .WithTags(OpenApiMetadata.Tag)
             .WithSummary(OpenApiMetadata.Get.Summary)

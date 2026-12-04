@@ -4,10 +4,9 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Endpoints.Cattle;
 
-using Defra.Livestock.Be4Fe.Api.Authentication;
+using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Services;
-using Defra.Livestock.Be4Fe.CattleApi;
-using Defra.Livestock.Be4Fe.Models.Lookups.Models;
 
 public static class CattleEndpoints
 {
@@ -18,11 +17,11 @@ public static class CattleEndpoints
             .RequireServiceToServiceAuthorization()
             .WithTags(OpenApiMetadata.Tag);
 
-        group.MapGet(RouteNames.Cattle + "/{cattleId}", GetCattleDetails)
+        group.MapGet(Constants.RouteNames.Cattle + "/{cattleId}", GetCattleDetails)
             .WithName(OpenApiMetadata.GetCattleDetails.Name)
             .WithSummary(OpenApiMetadata.GetCattleDetails.Summary)
             .WithDescription(OpenApiMetadata.GetCattleDetails.Description)
-            .Produces<CachedLookupResponse<CattleDetails>>(StatusCodes.Status200OK)
+            .Produces<CachedLookupResponse<CattleDetails>>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 

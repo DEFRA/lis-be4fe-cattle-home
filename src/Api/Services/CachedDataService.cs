@@ -5,13 +5,14 @@
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
 using System.Collections;
-using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
-using Defra.Livestock.Be4Fe.Models.Lookups.Models;
+using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Models.Responses;
+using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
 using Microsoft.Extensions.Options;
 
 public class CachedDataService(
     IExternalDataCacheRepository cacheRepository,
-    IOptions<CacheOptions> cacheOptions,
+    IOptions<CachingOptions> cacheOptions,
     TimeProvider timeProvider,
     ILogger<CachedDataService> logger) :
     ICachedDataService

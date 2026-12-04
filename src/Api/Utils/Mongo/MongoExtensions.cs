@@ -9,6 +9,7 @@ using MongoDB.Driver.Authentication.AWS;
 
 public static class MongoExtensions
 {
+    // ReSharper disable once InconsistentNaming
     private static int initialized;
 
     public static void Register()

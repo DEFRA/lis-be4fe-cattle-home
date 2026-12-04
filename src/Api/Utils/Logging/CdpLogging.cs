@@ -6,7 +6,7 @@ namespace Defra.Livestock.Be4Fe.Api.Utils.Logging;
 
 using System.Diagnostics.CodeAnalysis;
 using Defra.Livestock.Be4Fe.Api.Utils.Auditing;
-using Defra.Livestock.Sdk.Api.Strategies.Operations.Http.Rest.Client;
+using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -21,7 +21,7 @@ public static class CdpLogging
     /// Log sources that write raw request URLs at Information. The URLs can carry the Defra ID subject, as in
     /// <c>/api/users/{userId}</c> inbound and <c>/v1/users/{userId}</c> to the cattle API, so they are held at Warning.
     /// </summary>
-    public static readonly IReadOnlyList<string> RawUrlLoggers =
+    private static readonly IReadOnlyList<string> RawUrlLoggers =
     [
         "Microsoft.AspNetCore.Hosting.Diagnostics",
         "System.Net.Http.HttpClient",
