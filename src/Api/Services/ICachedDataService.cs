@@ -4,7 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
-using Defra.Livestock.Be4Fe.Models.Lookups.Models;
+using Defra.Livestock.Be4Fe.Api.Models.Responses;
 
 public interface ICachedDataService
 {

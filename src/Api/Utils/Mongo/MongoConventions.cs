@@ -8,6 +8,7 @@ using MongoDB.Bson.Serialization.Conventions;
 
 public static class MongoConventions
 {
+    // ReSharper disable once InconsistentNaming
     private static int initialized;
 
     public static void Register()

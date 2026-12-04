@@ -4,7 +4,9 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 
-using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
+using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Models.Repositories.Caching;
+using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
 using Defra.Livestock.Be4Fe.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -14,9 +16,11 @@ public sealed class CachedDataServiceTest
     [Fact]
     public async Task StoreAndWrapShouldNotCacheAnEmptyCollection()
     {
+        // Arrange
         var repository = new RecordingCacheRepository();
         var service = CreateService(repository);
 
+        // Act
         var response = await service.StoreAndWrapAsync(
             "cattle",
             "unknown-cph",
@@ -24,6 +28,7 @@ public sealed class CachedDataServiceTest
             "provider",
             TestContext.Current.CancellationToken);
 
+        // Assert
         repository.WriteCount.ShouldBe(0);
         response.CachedUntilUtc.ShouldBeNull();
         response.Data.ShouldBeEmpty();
@@ -32,9 +37,11 @@ public sealed class CachedDataServiceTest
     [Fact]
     public async Task StoreAndWrapShouldCacheAResultContainingData()
     {
+        // Arrange
         var repository = new RecordingCacheRepository();
         var service = CreateService(repository);
 
+        // Act
         var response = await service.StoreAndWrapAsync(
             "cattle",
             "known-cph",
@@ -42,6 +49,7 @@ public sealed class CachedDataServiceTest
             "provider",
             TestContext.Current.CancellationToken);
 
+        // Assert
         repository.WriteCount.ShouldBe(1);
         response.CachedUntilUtc.ShouldNotBeNull();
     }
@@ -50,7 +58,7 @@ public sealed class CachedDataServiceTest
     {
         return new CachedDataService(
             repository,
-            Options.Create(new CacheOptions { DurationMinutes = 5 }),
+            Options.Create(new CachingOptions { DurationMinutes = 5 }),
             TimeProvider.System,
             NullLogger<CachedDataService>.Instance);
     }

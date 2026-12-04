@@ -9,6 +9,5 @@ namespace Defra.Livestock.Be4Fe.Api.Services;
 /// </summary>
 public static class LookupSources
 {
-    public const string Cache = "cache";
     public const string CattleApi = "cattle-api";
 }

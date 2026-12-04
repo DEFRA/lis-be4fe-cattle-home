@@ -4,7 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Middleware;
 
-public partial class CorrelationIdMiddleware
+public partial class CorrelationIdMiddlewareHandler
 {
     [LoggerMessage(LogLevel.Error, "Error in {MiddlewareName}")]
     static partial void LogErrorInMiddleware(ILogger logger, string middlewareName, Exception exception);

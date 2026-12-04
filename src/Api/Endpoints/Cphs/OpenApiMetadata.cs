@@ -4,11 +4,9 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Endpoints.Cphs;
 
-using Defra.Livestock.Be4Fe.Api;
-
 public static class OpenApiMetadata
 {
-    public const string Tag = nameof(RouteNames.CountyParishHoldings);
+    public const string Tag = nameof(Constants.RouteNames.CountyParishHoldings);
 
     public static class GetHoldingDetails
     {

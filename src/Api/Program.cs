@@ -6,29 +6,25 @@ namespace Defra.Livestock.Be4Fe.Api;
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using Defra.Livestock.Be4Fe.Api.Authentication;
-using Defra.Livestock.Be4Fe.Api.Config;
-using Defra.Livestock.Be4Fe.Api.Endpoints;
+using Defra.Livestock.Be4Fe.Api.Configuration;
 using Defra.Livestock.Be4Fe.Api.Endpoints.Cattle;
 using Defra.Livestock.Be4Fe.Api.Endpoints.Cphs;
 using Defra.Livestock.Be4Fe.Api.Endpoints.Health;
 using Defra.Livestock.Be4Fe.Api.Endpoints.Users;
-using Defra.Livestock.Be4Fe.Api.Exceptions;
-using Defra.Livestock.Be4Fe.Api.Foundation.Caching;
 using Defra.Livestock.Be4Fe.Api.MetaData;
 using Defra.Livestock.Be4Fe.Api.Middleware;
+using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
 using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Be4Fe.Api.Utils;
 using Defra.Livestock.Be4Fe.Api.Utils.Logging;
 using Defra.Livestock.Be4Fe.Api.Utils.Mongo;
-using Defra.Livestock.Be4Fe.CattleApi;
-using Defra.Livestock.Sdk.Api.Strategies;
-using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Operations.Http.Rest.Client;
-using Defra.Livestock.Sdk.Api.Strategies.Operations.Http.Rest.Client;
+using Defra.Livestock.Sdk.Strategies;
+using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using Serilog;
+using ApiExceptionHandler = Defra.Livestock.Be4Fe.Api.Middleware.ApiExceptionHandler;
 
 public class Program
 {
@@ -84,7 +80,7 @@ public class Program
         services.AddServiceToServiceAuthentication(configuration);
 
         // Require x-cdp-request-id on every /api endpoint (Correlation ID standard) and propagate it downstream.
-        services.AddTransient<CorrelationIdMiddleware>();
+        services.AddTransient<CorrelationIdMiddlewareHandler>();
         ConfigureHeaderPropagation(services, configuration);
         ConfigureExternalDependencies(services, configuration);
         ConfigureMongo(services, configuration);
@@ -110,8 +106,8 @@ public class Program
     {
         services.AddSingleton(TimeProvider.System);
 
-        services.AddOptions<CacheOptions>()
-            .Bind(configuration.GetRequiredSection(CacheOptions.SectionName))
+        services.AddOptions<CachingOptions>()
+            .Bind(configuration.GetRequiredSection(CachingOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
@@ -124,15 +120,15 @@ public class Program
         // Strategies SDK REST client, registered before the factory so it carries header propagation
         // (x-cdp-request-id) to the cattle API.
         services.AddHttpClient<IRestHttpClient, RestHttpClient>().AddHeaderPropagation();
-        services.AddRestStrategyFactory<CattleHoldingRestClient>();
-        services.AddScoped<ICattleHoldingClient, CattleHoldingRestClient>();
+        services.AddRestStrategyFactory<CattleLookupService>();
+        services.AddRestStrategyFactory<HoldingLookupService>();
+        services.AddRestStrategyFactory<UserLookupService>();
 
         services.AddSingleton<IExternalDataCacheRepository, MongoExternalDataCacheRepository>();
         services.AddSingleton<ICachedDataService, CachedDataService>();
 
         // Scoped, not singleton: it now depends on the scoped cattle API REST client.
         services.AddScoped<IUserLookupService, UserLookupService>();
-        services.AddScoped<ICphLookupService, CphLookupService>();
         services.AddScoped<IHoldingLookupService, HoldingLookupService>();
 
         // Scoped, not singleton: it now depends on the scoped cattle API REST client.
@@ -146,7 +142,7 @@ public class Program
         MongoConventions.Register();
 
         services
-            .AddOptions<MongoConfig>()
+            .AddOptions<MongoOptions>()
             .Bind(configuration.GetRequiredSection("Mongo"))
             .ValidateDataAnnotations()
             .ValidateOnStart();
@@ -182,7 +178,7 @@ public class Program
         app.UseHeaderPropagation();
         app.UseExceptionHandler();
         app.UseRouting();
-        app.UseMiddleware<CorrelationIdMiddleware>();
+        app.UseMiddleware<CorrelationIdMiddlewareHandler>();
         app.UseAuthentication();
         app.UseAuthorization();
 
