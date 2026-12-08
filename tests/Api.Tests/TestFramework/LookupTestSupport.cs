@@ -15,6 +15,7 @@ using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
+using Defra.Livestock.Sdk.Strategies.Operations;
 using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -22,6 +23,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 public abstract class LookupTestSupport
 {
@@ -30,10 +33,46 @@ public abstract class LookupTestSupport
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
     };
 
+    public static (IRestStrategyFactory<T> RestFactory, ICircuitBreakerStrategyFactory<T> CircuitBreaker)
+        CreateStrategyFactories<T>(
+            CattleApiOptions options,
+            HttpMessageHandler handler)
+        where T : class
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        var cattleApiOptions = new CattleApiOptions
+        {
+            BaseUrl = options.BaseUrl,
+            ApiKey = options.ApiKey,
+            Holdings = WithTestThreshold(options.Holdings),
+            Animals = WithTestThreshold(options.Animals),
+        };
+
+        services.AddSingleton(Options.Create(cattleApiOptions));
+        services.AddSingleton<IRestHttpClient>(
+            new RestHttpClient(
+                new HttpClient(handler),
+                NullLogger<RestHttpClient>.Instance));
+
+        services.AddStrategies();
+
+        var provider = services.BuildServiceProvider();
+
+        return (provider.GetRequiredService<IRestStrategyFactory<T>>(),
+            provider.GetRequiredService<ICircuitBreakerStrategyFactory<T>>());
+    }
+
     protected static StringContent ClaimsBody(string sub) => new(
         $$"""{"sub":"{{sub}}","email":"contact@test.com","given_name":"FirstName","family_name":"LastName"}""",
         System.Text.Encoding.UTF8,
         "application/json");
+
+    private static CircuitBreakerOptions WithTestThreshold(CircuitBreakerOptions options) =>
+        options.CircuitBreakerConsecutiveFailureThreshold is > 0 || options.CircuitBreakerFailureRatio is > 0
+            ? options
+            : new CircuitBreakerOptions { CircuitBreakerConsecutiveFailureThreshold = 5 };
 
     protected sealed class LookupTestFactory : WebApplicationFactory<Program>
     {
@@ -67,7 +106,9 @@ public abstract class LookupTestSupport
 
     private sealed class LookupHttpHandler(LookupResponseFixture fixture) : HttpMessageHandler
     {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
             var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
@@ -79,32 +120,42 @@ public abstract class LookupTestSupport
                 object result;
                 if (request.Method == HttpMethod.Post && segments.SequenceEqual(["v1", "users"]))
                 {
-                    var claims = await request.Content!.ReadFromJsonAsync<CreateUserRequest>(SerializerOptions, cancellationToken);
+                    var claims =
+                        await request.Content!.ReadFromJsonAsync<CreateUserRequest>(
+                            SerializerOptions,
+                            cancellationToken);
                     result = await fixture.CreateUserAsync(claims!, cancellationToken);
                 }
                 else if (segments.Length == 3 && segments[1] == "users")
                 {
                     result = await fixture.GetUserDetailsAsync(segments[2], cancellationToken);
                 }
-                else if (segments.Length == 2 && segments[1] == "holdings")
+                else if (segments is [_, "holdings"])
                 {
                     result = await fixture.SearchHoldingsAsync(
                         new HoldingSearchQuery(
                             query.GetValueOrDefault("Search").FirstOrDefault(),
                             int.TryParse(query.GetValueOrDefault("Page").FirstOrDefault(), out var page) ? page : null,
-                            int.TryParse(query.GetValueOrDefault("PageSize").FirstOrDefault(), out var pageSize) ? pageSize : null,
+#pragma warning disable SA1118
+                            int.TryParse(query.GetValueOrDefault("PageSize").FirstOrDefault(), out var pageSize)
+                                ? pageSize
+                                : null,
+#pragma warning restore SA1118
                             query.GetValueOrDefault("Sort").FirstOrDefault(),
                             query.GetValueOrDefault("Order").FirstOrDefault()),
                         cancellationToken);
                 }
-                else if (segments.Length >= 5 && segments[1] == "holdings")
+                else if (segments is [_, "holdings", _, _, _, ..])
                 {
                     var cph = string.Join("/", segments.Skip(2).Take(3));
-                    if (segments.Length == 6 && segments[5] == "cattle")
+                    if (segments is [_, _, _, _, _, "cattle"])
                     {
                         var cattle = await fixture.SearchCattleAsync(
                             cph,
-                            new CattleSearchQuery(query.GetValueOrDefault("earTag").FirstOrDefault(), query.GetValueOrDefault("breed").FirstOrDefault(), query.GetValueOrDefault("sex").FirstOrDefault()),
+                            new CattleSearchQuery(
+                                query.GetValueOrDefault("earTag").FirstOrDefault(),
+                                query.GetValueOrDefault("breed").FirstOrDefault(),
+                                query.GetValueOrDefault("sex").FirstOrDefault()),
                             cancellationToken);
                         result = cattle.Select(item => new
                         {
@@ -153,7 +204,8 @@ public abstract class LookupTestSupport
 
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) };
             }
-            catch (Exception exception) when (exception is UserNotFoundException or HoldingNotFoundException or CattleNotFoundException)
+            catch (Exception exception) when (exception is UserNotFoundException or HoldingNotFoundException
+                                                  or CattleNotFoundException)
             {
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
@@ -192,7 +244,9 @@ public abstract class LookupTestSupport
 
         public CreateUserRequest? LastCreateUserRequest { get; private set; }
 
-        public Task<UserDetails> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
+        public Task<UserDetails> CreateUserAsync(
+            CreateUserRequest request,
+            CancellationToken cancellationToken = default)
         {
             LastCreateUserRequest = request;
             var sub = request.Sub ?? string.Empty;
@@ -209,13 +263,17 @@ public abstract class LookupTestSupport
 
             if (sub.StartsWith("unavailable", StringComparison.Ordinal))
             {
-                throw new ServiceUnavailableException("The user account service is temporarily unavailable, try again later.", new HttpRequestException());
+                throw new ServiceUnavailableException(
+                    "The user account service is temporarily unavailable, try again later.",
+                    new HttpRequestException());
             }
 
             return GetUserDetailsAsync(sub, cancellationToken);
         }
 
-        public Task<PaginatedResponse<Holding>> SearchHoldingsAsync(HoldingSearchQuery query, CancellationToken cancellationToken = default)
+        public Task<PaginatedResponse<Holding>> SearchHoldingsAsync(
+            HoldingSearchQuery query,
+            CancellationToken cancellationToken = default)
         {
             LastHoldingQuery = query;
 
@@ -267,7 +325,9 @@ public abstract class LookupTestSupport
 
             if (userId.StartsWith("unavailable", StringComparison.Ordinal))
             {
-                throw new ServiceUnavailableException("The user account service is temporarily unavailable, try again later.", new HttpRequestException());
+                throw new ServiceUnavailableException(
+                    "The user account service is temporarily unavailable, try again later.",
+                    new HttpRequestException());
             }
 
             return Task.FromResult(new UserDetails
@@ -277,7 +337,13 @@ public abstract class LookupTestSupport
                 FirstName = "Test",
                 LastName = "Keeper",
                 DisplayName = "Test Keeper",
-                Cphs = [new UserHolding { Cph = "22/001/0001", HoldingId = "holding-0001", HoldingName = "Oakfield Farm", Role = "Keeper" }],
+                Cphs =
+                [
+                    new UserHolding
+                    {
+                        Cph = "22/001/0001", HoldingId = "holding-0001", HoldingName = "Oakfield Farm", Role = "Keeper",
+                    },
+                ],
             });
         }
 
@@ -314,15 +380,39 @@ public abstract class LookupTestSupport
             });
         }
 
-        public Task<IReadOnlyCollection<CattleSummary>> SearchCattleAsync(string cph, CattleSearchQuery query, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyCollection<CattleSummary>> SearchCattleAsync(
+            string cph,
+            CattleSearchQuery query,
+            CancellationToken cancellationToken = default)
         {
             LastCph = cph;
             LastQuery = query;
 
             return Task.FromResult<IReadOnlyCollection<CattleSummary>>(
             [
-                new CattleSummary { CattleId = "UK123", Eartag = "UK123", Breed = "Aberdeen Angus", BreedCode = "AA", BreedName = "Aberdeen Angus", DateOfBirth = new DateOnly(2024, 1, 15), DateOnCph = new DateOnly(2024, 2, 1), Sex = "Female", Status = "Alive" },
-                new CattleSummary { CattleId = "UK124", Eartag = "UK124", Breed = "Hereford", BreedCode = "HE", BreedName = "Hereford", DateOfBirth = new DateOnly(2024, 2, 3), Sex = "Male", Status = "Alive" },
+                new CattleSummary
+                {
+                    CattleId = "UK123",
+                    Eartag = "UK123",
+                    Breed = "Aberdeen Angus",
+                    BreedCode = "AA",
+                    BreedName = "Aberdeen Angus",
+                    DateOfBirth = new DateOnly(2024, 1, 15),
+                    DateOnCph = new DateOnly(2024, 2, 1),
+                    Sex = "Female",
+                    Status = "Alive",
+                },
+                new CattleSummary
+                {
+                    CattleId = "UK124",
+                    Eartag = "UK124",
+                    Breed = "Hereford",
+                    BreedCode = "HE",
+                    BreedName = "Hereford",
+                    DateOfBirth = new DateOnly(2024, 2, 3),
+                    Sex = "Male",
+                    Status = "Alive",
+                },
             ]);
         }
 
@@ -390,12 +480,13 @@ public abstract class LookupTestSupport
                 return Task.FromResult<CacheLookupResult<T>?>(null);
             }
 
-            var value = JsonSerializer.Deserialize<T>(entry.Json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var value = JsonSerializer.Deserialize<T>(
+                entry.Json,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
             return Task.FromResult<CacheLookupResult<T>?>(new CacheLookupResult<T>
             {
-                Value = value!,
-                ExpiresAtUtc = entry.ExpiresAtUtc,
+                Value = value!, ExpiresAtUtc = entry.ExpiresAtUtc,
             });
         }
 

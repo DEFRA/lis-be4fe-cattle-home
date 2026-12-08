@@ -5,6 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.CattleApi.Responses;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
@@ -13,28 +14,28 @@ using Defra.Livestock.Be4Fe.Api.Services.Helpers;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
-using static Defra.Livestock.Be4Fe.Api.Services.CattleStrategyConfiguration;
 
 /// <inheritdoc />
 public sealed partial class CattleLookupService : ICattleLookupService
 {
     private readonly ICachedDataService cachedDataService;
-    private readonly IRestStrategyFactory<CattleLookupService> strategyFactory;
+    private readonly IRestStrategyFactory<CattleLookupService> restStrategyFactory;
+    private readonly ICircuitBreakerStrategyFactory<CattleLookupService> circuitBreakerStrategyFactory;
     private readonly CattleApiOptions options;
     private readonly ILogger<CattleLookupService> logger;
 
     public CattleLookupService(
         ICachedDataService cachedDataService,
-        IRestStrategyFactory<CattleLookupService> strategyFactory,
+        IRestStrategyFactory<CattleLookupService> restStrategyFactory,
+        ICircuitBreakerStrategyFactory<CattleLookupService> circuitBreakerStrategyFactory,
         CattleApiOptions options,
         ILogger<CattleLookupService> logger)
     {
         this.cachedDataService = cachedDataService;
-        this.strategyFactory = strategyFactory;
+        this.restStrategyFactory = restStrategyFactory;
+        this.circuitBreakerStrategyFactory = circuitBreakerStrategyFactory;
         this.options = options;
         this.logger = logger;
-
-        CattleStrategyConfiguration.Configure(strategyFactory, options, logger);
     }
 
     public async Task<CachedLookupResponse<CattleDetails>> GetCattleDetailsAsync(
@@ -66,21 +67,28 @@ public sealed partial class CattleLookupService : ICattleLookupService
 
         try
         {
-            details = await strategyFactory.BuildRestStrategy()
-                .WithActionDescription(actionDescription)
-                .WithResourceUrl($"{ApiVersion}/cattle/{Uri.EscapeDataString(normalisedCattleId)}")
+            details = await circuitBreakerStrategyFactory
+                .BuildCircuitBreakerStrategy()
+                .WithCircuitKey("get-animal-details-from-cattle-api")
                 .WithCancellationToken(cancellationToken)
-                .WithTimeout(options.GetCattleDetailsTimeout)
-                .WithGet()
-                .ExecuteAndTransform<CattleApiCattleDetails, CattleDetails>(ToCattleDetails);
+                .WithAction(async ct => await restStrategyFactory
+                    .BuildRestStrategy()
+                    .WithActionDescription(actionDescription)
+                    .WithResourceUrl(
+                        $"{CattleApiConstants.ApiVersion}/cattle/{Uri.EscapeDataString(normalisedCattleId)}")
+                    .WithCancellationToken(ct)
+                    .WithTimeout(options.GetCattleDetailsTimeout)
+                    .WithGet()
+                    .ExecuteAndTransform<CattleApiCattleDetails, CattleDetails>(ToCattleDetails))
+                .Execute<CattleDetails>();
 
             LogRetrievedCattleDetails(normalisedCattleId);
         }
-        catch (RestRequestException ex) when (IsUnreachable(ex, cancellationToken))
+        catch (RestRequestException ex) when (ex.IsUnreachable(cancellationToken))
         {
             LogCattleApiUnreachable(actionDescription, ex);
 
-            throw new ServiceUnavailableException(Unavailable, ex);
+            throw new ServiceUnavailableException(CattleApiConstants.Unavailable, ex);
         }
         catch (RestResponseException ex) when (ex.IsNotFound())
         {
@@ -118,25 +126,31 @@ public sealed partial class CattleLookupService : ICattleLookupService
 
         try
         {
-            cattle = (await strategyFactory.BuildRestStrategy()
-                .WithActionDescription(actionDescription)
-                .WithResourceUrl($"{ApiVersion}/holdings/{segments.ToRoute()}/cattle")
+            cattle = await circuitBreakerStrategyFactory
+                .BuildCircuitBreakerStrategy()
+                .WithCircuitKey("get-animals-on-holding-from-cattle-api")
                 .WithCancellationToken(cancellationToken)
-                .WithTimeout(options.SearchCattleTimeout)
-                .WithGet()
-                .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Eartag), "earTag", query.Eartag?.Trim()!)
-                .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Breed), "breed", query.Breed?.Trim()!)
-                .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Sex), "sex", query.Sex?.Trim()!)
-                .ExecuteAndTransform<List<CattleApiCattleSummary>, IReadOnlyCollection<CattleSummary>>(list =>
-                    [.. list.Select(ToCattleSummary)])).ToList();
+                .WithAction(async ct => (await restStrategyFactory
+                    .BuildRestStrategy()
+                    .WithActionDescription(actionDescription)
+                    .WithResourceUrl($"{CattleApiConstants.ApiVersion}/holdings/{segments.ToRoute()}/cattle")
+                    .WithCancellationToken(ct)
+                    .WithTimeout(options.SearchCattleTimeout)
+                    .WithGet()
+                    .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Eartag), "earTag", query.Eartag?.Trim()!)
+                    .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Breed), "breed", query.Breed?.Trim()!)
+                    .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Sex), "sex", query.Sex?.Trim()!)
+                    .ExecuteAndTransform<List<CattleApiCattleSummary>, IReadOnlyCollection<CattleSummary>>(list =>
+                        [.. list.Select(ToCattleSummary)])).ToList())
+                .Execute<List<CattleSummary>>();
 
             LogRetrievedCattleForHolding(cattle.Count, segments.ToString(), !query.IsEmpty);
         }
-        catch (RestRequestException ex) when (IsUnreachable(ex, cancellationToken))
+        catch (RestRequestException ex) when (ex.IsUnreachable(cancellationToken))
         {
             LogCattleApiUnreachable(actionDescription, ex);
 
-            throw new ServiceUnavailableException(Unavailable, ex);
+            throw new ServiceUnavailableException(CattleApiConstants.Unavailable, ex);
         }
         catch (RestResponseException ex) when (ex.IsNotFound())
         {

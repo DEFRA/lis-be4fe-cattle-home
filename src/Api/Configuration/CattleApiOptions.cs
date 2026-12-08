@@ -47,4 +47,14 @@ public sealed class CattleApiOptions
     /// Gets the timeout in milliseconds for creating a user (min 1 ms, max 5 minutes / 300000 ms).
     /// </summary>
     public int CreateUserTimeout { get; init; } = 60_000;
+
+    /// <summary>
+    /// Gets the circuit breaker options for holdings and user account queries.
+    /// </summary>
+    public CircuitBreakerOptions Holdings { get; init; } = new();
+
+    /// <summary>
+    /// Gets the circuit breaker options for animal / cattle queries.
+    /// </summary>
+    public CircuitBreakerOptions Animals { get; init; } = new();
 }

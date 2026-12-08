@@ -17,6 +17,16 @@
         "CattleApi__GetCattleDetailsTimeout": "60000",
         "CattleApi__GetUserDetailsTimeout": "60000",
         "CattleApi__CreateUserTimeout": "60000",
+        "CattleApi__Holdings__CircuitBreakerConsecutiveFailureThreshold": "5",
+        "CattleApi__Holdings__CircuitBreakerFailureRatio": "0.5",
+        "CattleApi__Holdings__CircuitBreakerSamplingDuration": "30000",
+        "CattleApi__Holdings__CircuitBreakerMinimumThroughput": "10",
+        "CattleApi__Holdings__CircuitBreakerDurationOfBreak": "30000",
+        "CattleApi__Animals__CircuitBreakerConsecutiveFailureThreshold": "5",
+        "CattleApi__Animals__CircuitBreakerFailureRatio": "0.5",
+        "CattleApi__Animals__CircuitBreakerSamplingDuration": "30000",
+        "CattleApi__Animals__CircuitBreakerMinimumThroughput": "10",
+        "CattleApi__Animals__CircuitBreakerDurationOfBreak": "30000",
         "ApiKeyAuthentication__Keys__0": "local-dev-cattle-home-api-key",
         "Cache__DurationMinutes": "5"
       }

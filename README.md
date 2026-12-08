@@ -74,6 +74,53 @@ on every log line, and sent on to `lis-api-cattle`. When calling the API by hand
 The OpenAPI document declares the header on every `/api` operation with a fixed example value, which Scalar fills in.
 Change it for each request if you need to tell your calls apart in the logs.
 
+### Cattle API circuit breakers
+
+The SDK circuit breaker strategies wrap REST calls to `lis-api-cattle` using its HTTP failure policy. When
+captured failures reach a configured threshold, the affected circuit opens and subsequent calls fail fast rather
+than repeatedly calling an unavailable service. After the break duration, the circuit can test recovery.
+Each operation has its own circuit key, so an open circuit does not block the other operations:
+
+- Holdings: `get-holding-from-cattle-api`, `search-holdings-from-cattle-api`.
+- Animals: `get-animal-details-from-cattle-api`, `get-animals-on-holding-from-cattle-api`.
+- Users: `get-user-account-from-cattle-api`, `ensure-user-account-in-cattle-api`.
+
+Animal operations use `CattleApi__Animals` settings; holding and user operations use `CattleApi__Holdings`
+settings. User CPH lookups share the user-details circuit. The settings and defaults below apply to both groups
+in `appsettings.json` and the Development launch profile. Replace `{group}` with `Holdings` or `Animals`:
+
+| Environment variable | Purpose | Default |
+|---|---|---|
+| `CattleApi__{group}__CircuitBreakerConsecutiveFailureThreshold` | Consecutive captured failures before opening | `5` |
+| `CattleApi__{group}__CircuitBreakerFailureRatio` | Failure ratio threshold within the sampling window | `0.5` |
+| `CattleApi__{group}__CircuitBreakerSamplingDuration` | Sampling window in milliseconds | `30000` |
+| `CattleApi__{group}__CircuitBreakerMinimumThroughput` | Minimum calls in the sampling window for the ratio threshold | `10` |
+| `CattleApi__{group}__CircuitBreakerDurationOfBreak` | Time the circuit remains open, in milliseconds | `30000` |
+
+On `CircuitBreakerOptions` itself, only the break duration has a default (`30000` milliseconds); the other
+settings are unset. The strategy configuration applies the optional settings only when positive. Configure
+sampling duration and minimum throughput when using a failure ratio. Environment variables override the JSON
+settings; the Development launch profile also supplies these values.
+
+### Global exception handling
+
+`ApiExceptionHandler` converts exceptions into problem details with the following status codes:
+
+| Status | Exceptions |
+|---|---|
+| `400 Bad Request` | `BusinessRuleException`, `ReferenceRuleException`, `RequestValidationException`, `ArgumentException` |
+| Status carried by exception | `BadHttpRequestException` (for example `400`, `408`, `413` or `415`) |
+| `403 Forbidden` | `UnauthorizedAccessException` |
+| `404 Not Found` | `NotFoundException`, `HoldingNotFoundException`, `CattleNotFoundException`, `UserNotFoundException`, `EntityNotFoundException`, `ExistenceRuleException` |
+| `409 Conflict` | `ConflictException`, `UserConflictException`, `ConflictRuleException` |
+| `503 Service Unavailable` | `ServiceUnavailableException`, or an open circuit detected by `IsCircuitBreakerOpen()` |
+| `500 Internal Server Error` | Other unhandled exceptions |
+
+An open circuit is detected even in a nested exception and takes precedence over the outer exception's mapping.
+Problem details include `traceId` and `correlationId`; the correlation ID is also echoed in the response header
+when present. A `500` response uses a generic detail instead of exposing the exception message. The handler logs
+client errors as warnings and server errors as errors, using the route template rather than the raw path.
+
 ## Prerequisites
 
 - The .NET SDK named in `global.json` (10.0.100 or later; check with `dotnet --version`)

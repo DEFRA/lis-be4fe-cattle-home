@@ -15,11 +15,11 @@ using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Be4Fe.Api.Utils.Logging;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
-using Defra.Livestock.Sdk.Strategies;
 using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -35,12 +35,12 @@ public class SubjectLoggingTests
     private const string CattleApiBaseUrl = "http://cattle-api.test/";
 
     private const string UserDetails = $$"""
-                                       {
-                                         "subject": "{{Subject}}",
-                                         "email": "oakfield.farmer@oakhill-farms.co.uk",
-                                         "cphs": [{ "cph": "22/001/0001", "role": "Keeper" }]
-                                       }
-                                       """;
+                                         {
+                                           "subject": "{{Subject}}",
+                                           "email": "oakfield.farmer@oakhill-farms.co.uk",
+                                           "cphs": [{ "cph": "22/001/0001", "role": "Keeper" }]
+                                         }
+                                         """;
 
     private readonly StubHttpMessageHandler cattleApi = new();
     private readonly CapturingSink sink = new();
@@ -70,7 +70,8 @@ public class SubjectLoggingTests
         await using var app = await StartAppAsync();
 
         // Act
-        var response = await AuthenticatedClient(app).GetAsync($"/api/users/{Subject}", TestContext.Current.CancellationToken);
+        var response = await AuthenticatedClient(app)
+            .GetAsync($"/api/users/{Subject}", TestContext.Current.CancellationToken);
 
         // Assert
         response.StatusCode.ShouldBe(expectedStatus);
@@ -87,7 +88,8 @@ public class SubjectLoggingTests
         await using var app = await StartAppAsync();
 
         // Act
-        var response = await AuthenticatedClient(app).GetAsync($"/api/users/{Subject}/cphs", TestContext.Current.CancellationToken);
+        var response = await AuthenticatedClient(app)
+            .GetAsync($"/api/users/{Subject}/cphs", TestContext.Current.CancellationToken);
 
         // Assert
         response.StatusCode.ShouldBe(expectedStatus);
@@ -104,7 +106,8 @@ public class SubjectLoggingTests
         await using var app = await StartAppAsync();
 
         // Act
-        var response = await AuthenticatedClient(app).PostAsync("/api/users", ClaimsBody(), TestContext.Current.CancellationToken);
+        var response = await AuthenticatedClient(app)
+            .PostAsync("/api/users", ClaimsBody(), TestContext.Current.CancellationToken);
 
         // Assert
         response.StatusCode.ShouldBe(expectedStatus);
@@ -118,12 +121,14 @@ public class SubjectLoggingTests
         await using var app = await StartAppAsync();
 
         // Act
-        var response = await app.GetAuthenticatedTestClient().GetAsync($"/api/users/{Subject}", TestContext.Current.CancellationToken);
+        var response = await app.GetAuthenticatedTestClient()
+            .GetAsync($"/api/users/{Subject}", TestContext.Current.CancellationToken);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         cattleApi.Requests.ShouldBeEmpty();
-        sink.Events.ShouldContain(e => e.MessageTemplate.Text.Contains(RequestHeaderNames.CdpRequestId, StringComparison.Ordinal));
+        sink.Events.ShouldContain(e =>
+            e.MessageTemplate.Text.Contains(RequestHeaderNames.CdpRequestId, StringComparison.Ordinal));
         AssertNoEventContainsTheSubject();
     }
 
@@ -151,7 +156,8 @@ public class SubjectLoggingTests
         await using var app = await StartAppAsync();
 
         // Act
-        var response = await AuthenticatedClient(app).GetAsync($"/api/user/{Subject}", TestContext.Current.CancellationToken);
+        var response = await AuthenticatedClient(app)
+            .GetAsync($"/api/user/{Subject}", TestContext.Current.CancellationToken);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -225,10 +231,19 @@ public class SubjectLoggingTests
         builder.Services.AddTransient<CorrelationIdMiddlewareHandler>();
 
         // The cattle API client is registered as in Program, so the SDK and HttpClient factory loggers run too.
-        builder.Services.AddStrategyFramework();
-        builder.Services.AddHttpClient<IRestHttpClient, RestHttpClient>().ConfigurePrimaryHttpMessageHandler(() => cattleApi);
-        builder.Services.AddRestStrategyFactory<UserLookupService>();
-        builder.Services.AddSingleton(new CattleApiOptions { BaseUrl = CattleApiBaseUrl, ApiKey = nameof(SubjectLoggingTests) });
+        builder.Services.AddHttpClient<IRestHttpClient, RestHttpClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => cattleApi);
+
+        var cattleApiOptions = new CattleApiOptions
+        {
+            BaseUrl = CattleApiBaseUrl,
+            ApiKey = nameof(SubjectLoggingTests),
+            Holdings = new CircuitBreakerOptions { CircuitBreakerConsecutiveFailureThreshold = 5 },
+        };
+
+        builder.Services.AddSingleton(cattleApiOptions);
+        builder.Services.AddSingleton(Options.Create(cattleApiOptions));
+        builder.Services.AddStrategies();
         builder.Services.AddScoped<IUserLookupService, UserLookupService>();
 
         var app = builder.Build();

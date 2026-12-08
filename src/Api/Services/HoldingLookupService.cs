@@ -5,6 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.CattleApi.Responses;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
@@ -13,25 +14,25 @@ using Defra.Livestock.Be4Fe.Api.Services.Helpers;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
-using static Defra.Livestock.Be4Fe.Api.Services.CattleStrategyConfiguration;
 
 /// <inheritdoc />
 public sealed partial class HoldingLookupService : IHoldingLookupService
 {
-    private readonly IRestStrategyFactory<HoldingLookupService> strategyFactory;
+    private readonly IRestStrategyFactory<HoldingLookupService> restStrategyFactory;
+    private readonly ICircuitBreakerStrategyFactory<HoldingLookupService> circuitBreakerStrategyFactory;
     private readonly CattleApiOptions options;
     private readonly ILogger<HoldingLookupService> logger;
 
     public HoldingLookupService(
-        IRestStrategyFactory<HoldingLookupService> strategyFactory,
+        IRestStrategyFactory<HoldingLookupService> restStrategyFactory,
+        ICircuitBreakerStrategyFactory<HoldingLookupService> circuitBreakerStrategyFactory,
         CattleApiOptions options,
         ILogger<HoldingLookupService> logger)
     {
-        this.strategyFactory = strategyFactory;
+        this.restStrategyFactory = restStrategyFactory;
+        this.circuitBreakerStrategyFactory = circuitBreakerStrategyFactory;
         this.options = options;
         this.logger = logger;
-
-        CattleStrategyConfiguration.Configure(strategyFactory, options, logger);
     }
 
     public async Task<CachedLookupResponse<HoldingDetailed>> GetHoldingDetailsAsync(
@@ -49,22 +50,28 @@ public sealed partial class HoldingLookupService : IHoldingLookupService
 
         try
         {
-            details = await strategyFactory.BuildRestStrategy()
-                .WithActionDescription(actionDescription)
-                .WithResourceUrl($"{ApiVersion}/holdings/{segments.ToRoute()}")
+            details = await circuitBreakerStrategyFactory
+                .BuildCircuitBreakerStrategy()
+                .WithCircuitKey("get-holding-from-cattle-api")
                 .WithCancellationToken(cancellationToken)
-                .WithTimeout(options.GetHoldingDetailsTimeout)
-                .WithGet()
-                .ExecuteAndTransform<CattleApiHoldingDetailed, HoldingDetailed>(holding =>
-                    ToHoldingDetails(segments, holding));
+                .WithAction(async ct => await restStrategyFactory
+                    .BuildRestStrategy()
+                    .WithActionDescription(actionDescription)
+                    .WithResourceUrl($"{CattleApiConstants.ApiVersion}/holdings/{segments.ToRoute()}")
+                    .WithCancellationToken(ct)
+                    .WithTimeout(options.GetHoldingDetailsTimeout)
+                    .WithGet()
+                    .ExecuteAndTransform<CattleApiHoldingDetailed, HoldingDetailed>(holding =>
+                        ToHoldingDetails(segments, holding)))
+                .Execute<HoldingDetailed>();
 
             LogRetrievedHoldingDetails(segments.ToString());
         }
-        catch (RestRequestException ex) when (IsUnreachable(ex, cancellationToken))
+        catch (RestRequestException ex) when (ex.IsUnreachable(cancellationToken))
         {
             LogCattleApiUnreachable(actionDescription, ex);
 
-            throw new ServiceUnavailableException(Unavailable, ex);
+            throw new ServiceUnavailableException(CattleApiConstants.Unavailable, ex);
         }
         catch (RestResponseException ex) when (ex.IsNotFound())
         {
@@ -97,30 +104,37 @@ public sealed partial class HoldingLookupService : IHoldingLookupService
 
         try
         {
-            result = await strategyFactory.BuildRestStrategy()
-                .WithActionDescription(actionDescription)
-                .WithResourceUrl($"{ApiVersion}/holdings")
+            result = await circuitBreakerStrategyFactory
+                .BuildCircuitBreakerStrategy()
+                .WithCircuitKey("search-holdings-from-cattle-api")
                 .WithCancellationToken(cancellationToken)
-                .WithTimeout(options.SearchHoldingsTimeout)
-                .WithGet()
-                .WithQueryParameter(
-                    () => !string.IsNullOrWhiteSpace(query.Search),
-                    "Search",
-                    query.Search?.Trim() ?? string.Empty)
-                .WithQueryParameter(() => query.Page.HasValue, "Page", query.Page?.ToString()!)
-                .WithQueryParameter(() => query.PageSize.HasValue, "PageSize", query.PageSize?.ToString()!)
-                .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Sort), "Sort", query.Sort?.Trim()!)
-                .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Order), "Order", query.Order!)
-                .ExecuteAndTransform<CattleApiPaginatedResponse<CattleApiHoldingSummary>, PaginatedResponse<Holding>>(
-                    ToPaginatedHoldings);
+                .WithAction(async ct => await restStrategyFactory
+                    .BuildRestStrategy()
+                    .WithActionDescription(actionDescription)
+                    .WithResourceUrl($"{CattleApiConstants.ApiVersion}/holdings")
+                    .WithCancellationToken(ct)
+                    .WithTimeout(options.SearchHoldingsTimeout)
+                    .WithGet()
+                    .WithQueryParameter(
+                        () => !string.IsNullOrWhiteSpace(query.Search),
+                        "Search",
+                        query.Search?.Trim() ?? string.Empty)
+                    .WithQueryParameter(() => query.Page.HasValue, "Page", query.Page?.ToString()!)
+                    .WithQueryParameter(() => query.PageSize.HasValue, "PageSize", query.PageSize?.ToString()!)
+                    .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Sort), "Sort", query.Sort?.Trim()!)
+                    .WithQueryParameter(() => !string.IsNullOrWhiteSpace(query.Order), "Order", query.Order!)
+                    .ExecuteAndTransform<CattleApiPaginatedResponse<CattleApiHoldingSummary>,
+                        PaginatedResponse<Holding>>(
+                        ToPaginatedHoldings))
+                .Execute<PaginatedResponse<Holding>>();
 
             LogRetrievedHoldings(result.Items.Count, result.TotalCount, result.Page, result.TotalPages, !query.IsEmpty);
         }
-        catch (RestRequestException ex) when (IsUnreachable(ex, cancellationToken))
+        catch (RestRequestException ex) when (ex.IsUnreachable(cancellationToken))
         {
             LogCattleApiUnreachable(actionDescription, ex);
 
-            throw new ServiceUnavailableException(Unavailable, ex);
+            throw new ServiceUnavailableException(CattleApiConstants.Unavailable, ex);
         }
         catch (RestResponseException ex) when (ex.IsBadRequest())
         {
