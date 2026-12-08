@@ -10,12 +10,10 @@ using Defra.Livestock.Be4Fe.Api.Configuration;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Services;
+using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
-using Defra.Livestock.Sdk.Strategies.Operations;
-using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 public sealed class HoldingLookupServiceTest
 {
@@ -414,9 +412,7 @@ public sealed class HoldingLookupServiceTest
         handler.RespondWith(HttpStatusCode.OK, OakfieldHolding);
         var options = new CattleApiOptions
         {
-            BaseUrl = "http://cattle-api.test/",
-            ApiKey = "key",
-            GetHoldingDetailsTimeout = 1234,
+            BaseUrl = "http://cattle-api.test/", ApiKey = "key", GetHoldingDetailsTimeout = 1234,
         };
         var client = CreateClient(options);
 
@@ -435,9 +431,7 @@ public sealed class HoldingLookupServiceTest
         handler.RespondWith(HttpStatusCode.OK, PaginatedHoldings);
         var options = new CattleApiOptions
         {
-            BaseUrl = "http://cattle-api.test/",
-            ApiKey = "key",
-            SearchHoldingsTimeout = 2345,
+            BaseUrl = "http://cattle-api.test/", ApiKey = "key", SearchHoldingsTimeout = 2345,
         };
         var client = CreateClient(options);
 
@@ -614,6 +608,55 @@ public sealed class HoldingLookupServiceTest
         result.Items.ShouldBeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(CattleApiCalls))]
+    public async Task CircuitBreaker_OpensForFailingOperationWithoutBlockingTheOtherOperation(string call)
+    {
+        // Arrange
+        var options = new CattleApiOptions
+        {
+            BaseUrl = "http://cattle-api.test/",
+            ApiKey = "key",
+            Holdings = new CircuitBreakerOptions
+            {
+                CircuitBreakerConsecutiveFailureThreshold = 2, CircuitBreakerDurationOfBreak = 30000,
+            },
+        };
+
+        handler.RespondWith(HttpStatusCode.InternalServerError);
+        handler.RespondWith(HttpStatusCode.InternalServerError);
+
+        var breaker = LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(options, handler).CircuitBreaker;
+
+        HoldingLookupService CreateCallClient() => new(
+            LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(options, handler).RestFactory,
+            breaker,
+            options,
+            new TestLogger<HoldingLookupService>());
+
+        // Act and Assert
+        await Should.ThrowAsync<RestResponseException>(() => Call(CreateCallClient(), call, CancellationToken.None));
+        await Should.ThrowAsync<RestResponseException>(() => Call(CreateCallClient(), call, CancellationToken.None));
+
+        await Should.ThrowAsync<CircuitBreakerOpenException>(() =>
+            Call(CreateCallClient(), call, CancellationToken.None));
+
+        handler.Requests.Count.ShouldBe(2);
+
+        var otherCall = call == "holding details" ? "holding search" : "holding details";
+
+        handler.RespondWith(HttpStatusCode.OK, otherCall == "holding details" ? OakfieldHolding : PaginatedHoldings);
+
+        await Call(CreateCallClient(), otherCall, CancellationToken.None);
+
+        handler.Requests.Count.ShouldBe(3);
+
+        await Should.ThrowAsync<CircuitBreakerOpenException>(() =>
+            Call(CreateCallClient(), call, CancellationToken.None));
+
+        handler.Requests.Count.ShouldBe(3);
+    }
+
     private static Task Call(HoldingLookupService client, string call, CancellationToken cancellationToken) =>
         call switch
         {
@@ -632,9 +675,9 @@ public sealed class HoldingLookupServiceTest
 
     private HoldingLookupService CreateClient(CattleApiOptions options)
     {
-        var provider = new StubServiceProvider(handler);
+        var factories = LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(options, handler);
         return new HoldingLookupService(
-            new RestStrategyFactory<HoldingLookupService>(provider), options, new TestLogger<HoldingLookupService>());
+            factories.RestFactory, factories.CircuitBreaker, options, new TestLogger<HoldingLookupService>());
     }
 
     private sealed class TestLogger<T> : ILogger<T>
@@ -682,25 +725,18 @@ public sealed class HoldingLookupServiceTest
 
         public void FailWith(Exception exception) => responses.Enqueue(_ => throw exception);
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
         {
             Requests.Add(request);
             if (responses.Count == 0)
             {
-                throw new InvalidOperationException($"No stub response queued for {request.Method} {request.RequestUri}");
+                throw new InvalidOperationException(
+                    $"No stub response queued for {request.Method} {request.RequestUri}");
             }
 
             return await responses.Dequeue()(cancellationToken);
-        }
-    }
-
-    private sealed class StubServiceProvider(StubHttpMessageHandler handler) : IServiceProvider
-    {
-        public object? GetService(Type serviceType)
-        {
-            return serviceType == typeof(IRestHttpClient)
-                ? new RestHttpClient(new HttpClient(handler), NullLogger<RestHttpClient>.Instance)
-                : null;
         }
     }
 }

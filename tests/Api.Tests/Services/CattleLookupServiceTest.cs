@@ -11,13 +11,15 @@ using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Services;
+using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
-using Defra.Livestock.Sdk.Strategies.Operations;
-using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
+using Microsoft.AspNetCore.HeaderPropagation;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Primitives;
 
-public sealed class CattleLookupServiceTest
+public sealed class CattleLookupServiceTest : LookupTestSupport
 {
     private const string TwoCattle = """
                                      [
@@ -40,6 +42,31 @@ public sealed class CattleLookupServiceTest
     private readonly StubHttpMessageHandler handler = new();
 
     public static TheoryData<string> CattleApiCalls => ["cattle search", "cattle details"];
+
+    [Fact]
+    public async Task CattleLookupServiceShouldNormaliseCphAndUseDefaultSearchQuery()
+    {
+        // Arrange
+        await using var factory = new LookupTestFactory();
+        using var scope = factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<HeaderPropagationValues>().Headers =
+            new Dictionary<string, StringValues>();
+
+        var service = scope.ServiceProvider.GetRequiredService<ICattleLookupService>();
+
+        // Act
+        var result = await service.GetCattleForCphAsync(
+            "  ab/123/4567  ",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        factory.HoldingClient.LastCph.ShouldBe("AB/123/4567");
+        factory.HoldingClient.LastQuery.ShouldNotBeNull().IsEmpty.ShouldBeTrue();
+        result.Source.ShouldBe("cattle-api");
+        result.CachedUntilUtc.ShouldBeNull();
+        result.Data.Count.ShouldBe(2);
+    }
 
     [Theory]
     [InlineData(null)]
@@ -298,7 +325,67 @@ public sealed class CattleLookupServiceTest
         var act = () => Call(client, call, TestContext.Current.CancellationToken);
 
         // Act and Assert
-        await Should.ThrowAsync<ServiceUnavailableException>(act);
+        var exception = await Should.ThrowAsync<ServiceUnavailableException>(act);
+        var requestException = exception.InnerException.ShouldBeOfType<RestRequestException>();
+
+        requestException.IsUnreachable(CancellationToken.None).ShouldBeTrue();
+        requestException.IsUnreachable(new CancellationToken(canceled: true)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(CattleApiCalls))]
+    public async Task EveryCall_OpensItsCircuitWithoutBlockingTheOtherOperation(string call)
+    {
+        // Arrange
+        handler.FailWith(new HttpRequestException("Connection refused"));
+        handler.FailWith(new HttpRequestException("Connection refused"));
+
+        var options = new CattleApiOptions
+        {
+            BaseUrl = "http://cattle-api.test/",
+            ApiKey = "key",
+            Animals = new CircuitBreakerOptions
+            {
+                CircuitBreakerConsecutiveFailureThreshold = 2, CircuitBreakerDurationOfBreak = 30000,
+            },
+        };
+
+        var factories = LookupTestSupport.CreateStrategyFactories<CattleLookupService>(options, handler);
+
+        CattleLookupService CreateCallClient() => new(
+            new NoCache(),
+            LookupTestSupport.CreateStrategyFactories<CattleLookupService>(options, handler).RestFactory,
+            factories.CircuitBreaker,
+            options,
+            NullLogger<CattleLookupService>.Instance);
+
+        var otherCall = call == "cattle search" ? "cattle details" : "cattle search";
+
+        // Act and Assert
+        await Should.ThrowAsync<ServiceUnavailableException>(() =>
+            Call(CreateCallClient(), call, TestContext.Current.CancellationToken));
+
+        handler.Requests.Count.ShouldBe(1);
+
+        await Should.ThrowAsync<ServiceUnavailableException>(() =>
+            Call(CreateCallClient(), call, TestContext.Current.CancellationToken));
+
+        handler.Requests.Count.ShouldBe(2);
+
+        var exception = await Should.ThrowAsync<CircuitBreakerOpenException>(() =>
+            Call(CreateCallClient(), call, TestContext.Current.CancellationToken));
+
+        exception.Message.ShouldContain(call == "cattle search"
+            ? "get-animals-on-holding-from-cattle-api"
+            : "get-animal-details-from-cattle-api");
+
+        handler.Requests.Count.ShouldBe(2);
+
+        handler.RespondWith(HttpStatusCode.OK, otherCall == "cattle search" ? TwoCattle : OakfieldAnimal);
+
+        await Call(CreateCallClient(), otherCall, TestContext.Current.CancellationToken);
+
+        handler.Requests.Count.ShouldBe(3);
     }
 
     [Theory]
@@ -316,8 +403,11 @@ public sealed class CattleLookupServiceTest
 
         // Act and Assert
         var exception = await Should.ThrowAsync<ServiceUnavailableException>(act);
-        exception.InnerException.ShouldBeOfType<RestRequestException>().InnerException
-            .ShouldBeOfType<TaskCanceledException>();
+        var requestException = exception.InnerException.ShouldBeOfType<RestRequestException>();
+
+        requestException.InnerException.ShouldBeOfType<TaskCanceledException>();
+        requestException.IsUnreachable(CancellationToken.None).ShouldBeTrue();
+        requestException.IsUnreachable(new CancellationToken(canceled: true)).ShouldBeFalse();
     }
 
     [Theory]
@@ -517,13 +607,17 @@ public sealed class CattleLookupServiceTest
     private CattleLookupService CreateClient(string baseUrl = "http://cattle-api.test/", string? apiKey = "key") =>
         CreateClient(new CattleApiOptions { BaseUrl = baseUrl, ApiKey = apiKey });
 
-    private CattleLookupService CreateClient(CattleApiOptions options) =>
-        new(
+    private CattleLookupService CreateClient(CattleApiOptions options)
+    {
+        var factories = LookupTestSupport.CreateStrategyFactories<CattleLookupService>(options, handler);
+
+        return new CattleLookupService(
             new NoCache(),
-            new RestStrategyFactory<CattleLookupService>(
-                new StubServiceProvider(handler)),
+            factories.RestFactory,
+            factories.CircuitBreaker,
             options,
             NullLogger<CattleLookupService>.Instance);
+    }
 
     private sealed class NoCache : ICachedDataService
     {
@@ -579,12 +673,5 @@ public sealed class CattleLookupServiceTest
 
             return await responses.Dequeue()(cancellationToken);
         }
-    }
-
-    private sealed class StubServiceProvider(StubHttpMessageHandler handler) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => serviceType == typeof(IRestHttpClient)
-            ? new RestHttpClient(new HttpClient(handler), NullLogger<RestHttpClient>.Instance)
-            : null;
     }
 }

@@ -11,10 +11,10 @@ using Defra.Livestock.Be4Fe.Api.Configuration;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Services;
+using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
-using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Microsoft.Extensions.Logging.Abstractions;
 
 public sealed class UserLookupServiceTest
@@ -328,6 +328,75 @@ public sealed class UserLookupServiceTest
     }
 
     [Theory]
+    [InlineData("user details", "create user")]
+    [InlineData("create user", "user details")]
+    public async Task CircuitBreaker_OpensForFailuresButDoesNotBlockTheOtherOperation(
+        string failingCall,
+        string otherCall)
+    {
+        // Arrange
+        handler.RespondWith(HttpStatusCode.ServiceUnavailable);
+        handler.RespondWith(HttpStatusCode.ServiceUnavailable);
+        handler.RespondWith(HttpStatusCode.OK, TestUser);
+
+        var client = CreateCircuitBreakerClients();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // Act and Assert
+        await Should.ThrowAsync<ServiceUnavailableException>(() => Call(client(), failingCall, cancellationToken));
+        await Should.ThrowAsync<ServiceUnavailableException>(() => Call(client(), failingCall, cancellationToken));
+        await Should.ThrowAsync<CircuitBreakerOpenException>(() => Call(client(), failingCall, cancellationToken));
+
+        handler.Requests.Count.ShouldBe(2);
+
+        await Call(client(), otherCall, cancellationToken);
+
+        handler.Requests.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task GetCphsForUser_SharesTheUserDetailsCircuit()
+    {
+        // Arrange
+        handler.RespondWith(HttpStatusCode.ServiceUnavailable);
+        handler.RespondWith(HttpStatusCode.ServiceUnavailable);
+
+        var client = CreateCircuitBreakerClients();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // Act and Assert
+        await Should.ThrowAsync<ServiceUnavailableException>(() =>
+            client().GetUserDetailsAsync("user-id", cancellationToken));
+        await Should.ThrowAsync<ServiceUnavailableException>(() =>
+            client().GetCphsForUserAsync("user-id", cancellationToken));
+        await Should.ThrowAsync<CircuitBreakerOpenException>(() =>
+            client().GetCphsForUserAsync("user-id", cancellationToken));
+
+        handler.Requests.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(CattleApiCalls))]
+    public async Task CircuitBreaker_DoesNotOpenForBadRequests(string call)
+    {
+        // Arrange
+        handler.RespondWith(HttpStatusCode.BadRequest);
+        handler.RespondWith(HttpStatusCode.BadRequest);
+        handler.RespondWith(HttpStatusCode.OK, TestUser);
+
+        var client = CreateCircuitBreakerClients();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // Act and Assert
+        await Should.ThrowAsync<ArgumentException>(() => Call(client(), call, cancellationToken));
+        await Should.ThrowAsync<ArgumentException>(() => Call(client(), call, cancellationToken));
+
+        await Call(client(), call, cancellationToken);
+
+        handler.Requests.Count.ShouldBe(3);
+    }
+
+    [Theory]
     [MemberData(nameof(CattleApiCalls))]
     public async Task EveryCall_UsesConfiguredTimeout(string call)
     {
@@ -455,15 +524,46 @@ public sealed class UserLookupServiceTest
         FamilyName = "Keeper",
     };
 
+    private static CattleApiOptions CircuitBreakerTestOptions() => new()
+    {
+        BaseUrl = "http://cattle-api.test/",
+        ApiKey = "key",
+        Holdings = new CircuitBreakerOptions
+        {
+            CircuitBreakerConsecutiveFailureThreshold = 2,
+            CircuitBreakerMinimumThroughput = 2,
+            CircuitBreakerFailureRatio = 1,
+            CircuitBreakerSamplingDuration = 60000,
+            CircuitBreakerDurationOfBreak = 60000,
+        },
+    };
+
+    private Func<UserLookupService> CreateCircuitBreakerClients()
+    {
+        var options = CircuitBreakerTestOptions();
+
+        var breaker = LookupTestSupport.CreateStrategyFactories<UserLookupService>(options, handler).CircuitBreaker;
+
+        return () => new UserLookupService(
+            LookupTestSupport.CreateStrategyFactories<UserLookupService>(options, handler).RestFactory,
+            breaker,
+            options,
+            NullLogger<UserLookupService>.Instance);
+    }
+
     private UserLookupService CreateClient(string baseUrl = "http://cattle-api.test/", string? apiKey = "key") =>
         CreateClient(new CattleApiOptions { BaseUrl = baseUrl, ApiKey = apiKey });
 
-    private UserLookupService CreateClient(CattleApiOptions options) =>
-        new(
-            new RestStrategyFactory<UserLookupService>(
-                new StubServiceProvider(handler)),
+    private UserLookupService CreateClient(CattleApiOptions options)
+    {
+        var factories = LookupTestSupport.CreateStrategyFactories<UserLookupService>(options, handler);
+
+        return new UserLookupService(
+            factories.RestFactory,
+            factories.CircuitBreaker,
             options,
             NullLogger<UserLookupService>.Instance);
+    }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
@@ -507,13 +607,5 @@ public sealed class UserLookupServiceTest
 
             return await responses.Dequeue()(cancellationToken);
         }
-    }
-
-    private sealed class StubServiceProvider(StubHttpMessageHandler handler) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) =>
-            serviceType == typeof(IRestHttpClient)
-                ? new RestHttpClient(new HttpClient(handler), NullLogger<RestHttpClient>.Instance)
-                : null;
     }
 }

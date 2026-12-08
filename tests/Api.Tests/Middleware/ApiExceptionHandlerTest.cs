@@ -43,8 +43,26 @@ public sealed class ApiExceptionHandlerTest
             StatusCodes.Status415UnsupportedMediaType, "Unsupported Media Type"
         },
         { new BusinessRuleException("invalid"), StatusCodes.Status400BadRequest, "Bad Request" },
+        { new ReferenceRuleException("invalid reference"), StatusCodes.Status400BadRequest, "Bad Request" },
+        { new RequestValidationException("invalid request"), StatusCodes.Status400BadRequest, "Bad Request" },
         { new ArgumentException("bad argument"), StatusCodes.Status400BadRequest, "Bad Request" },
         { new UnauthorizedAccessException("denied"), StatusCodes.Status403Forbidden, "Forbidden" },
+        { new EntityNotFoundException("missing entity"), StatusCodes.Status404NotFound, "Not Found" },
+        { new ExistenceRuleException("missing entity"), StatusCodes.Status404NotFound, "Not Found" },
+        { new ConflictRuleException("conflict"), StatusCodes.Status409Conflict, "Conflict" },
+        { new CircuitBreakerOpenException("open"), StatusCodes.Status503ServiceUnavailable, "Service Unavailable" },
+        {
+            new InvalidOperationException("wrapper", new CircuitBreakerOpenException("open")),
+            StatusCodes.Status503ServiceUnavailable, "Service Unavailable"
+        },
+        {
+            new ArgumentException("outer", new InvalidOperationException("wrapper", new CircuitBreakerOpenException("open"))),
+            StatusCodes.Status503ServiceUnavailable, "Service Unavailable"
+        },
+        {
+            new InvalidOperationException("wrapper", new Exception("not a circuit breaker")),
+            StatusCodes.Status500InternalServerError, "Internal Server Error"
+        },
         { new InvalidOperationException("failure"), StatusCodes.Status500InternalServerError, "Internal Server Error" },
     };
 

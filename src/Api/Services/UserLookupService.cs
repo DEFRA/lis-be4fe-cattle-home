@@ -5,6 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.CattleApi.Requests;
 using Defra.Livestock.Be4Fe.Api.Models.CattleApi.Responses;
@@ -13,25 +14,25 @@ using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
-using static Defra.Livestock.Be4Fe.Api.Services.CattleStrategyConfiguration;
 
 /// <inheritdoc />
 public sealed partial class UserLookupService : IUserLookupService
 {
-    private readonly IRestStrategyFactory<UserLookupService> strategyFactory;
+    private readonly IRestStrategyFactory<UserLookupService> restStrategyFactory;
+    private readonly ICircuitBreakerStrategyFactory<UserLookupService> circuitBreakerStrategyFactory;
     private readonly CattleApiOptions options;
     private readonly ILogger<UserLookupService> logger;
 
     public UserLookupService(
-        IRestStrategyFactory<UserLookupService> strategyFactory,
+        IRestStrategyFactory<UserLookupService> restStrategyFactory,
+        ICircuitBreakerStrategyFactory<UserLookupService> circuitBreakerStrategyFactory,
         CattleApiOptions options,
         ILogger<UserLookupService> logger)
     {
-        this.strategyFactory = strategyFactory;
+        this.restStrategyFactory = restStrategyFactory;
+        this.circuitBreakerStrategyFactory = circuitBreakerStrategyFactory;
         this.options = options;
         this.logger = logger;
-
-        CattleStrategyConfiguration.Configure(strategyFactory, options, logger);
     }
 
     public async Task<CachedLookupResponse<UserDetails>> GetUserDetailsAsync(
@@ -48,21 +49,27 @@ public sealed partial class UserLookupService : IUserLookupService
 
         try
         {
-            details = await strategyFactory.BuildRestStrategy()
-                .WithActionDescription(actionDescription)
-                .WithResourceUrl($"{ApiVersion}/users/{Uri.EscapeDataString(trimmedUserId)}")
+            details = await circuitBreakerStrategyFactory
+                .BuildCircuitBreakerStrategy()
+                .WithCircuitKey("get-user-account-from-cattle-api")
                 .WithCancellationToken(cancellationToken)
-                .WithTimeout(options.GetUserDetailsTimeout)
-                .WithGet()
-                .ExecuteAndTransform<CattleApiUserDetails, UserDetails>(user => ToUserDetails(trimmedUserId, user));
+                .WithAction(async ct => await restStrategyFactory
+                    .BuildRestStrategy()
+                    .WithActionDescription(actionDescription)
+                    .WithResourceUrl($"{CattleApiConstants.ApiVersion}/users/{Uri.EscapeDataString(trimmedUserId)}")
+                    .WithCancellationToken(ct)
+                    .WithTimeout(options.GetUserDetailsTimeout)
+                    .WithGet()
+                    .ExecuteAndTransform<CattleApiUserDetails, UserDetails>(user => ToUserDetails(trimmedUserId, user)))
+                .Execute<UserDetails>();
 
             LogRetrievedUserDetails(details.Cphs.Count);
         }
-        catch (RestRequestException ex) when (IsUnreachable(ex, cancellationToken))
+        catch (RestRequestException ex) when (ex.IsUnreachable(cancellationToken))
         {
             LogCattleApiUnreachable(actionDescription, ex);
 
-            throw new ServiceUnavailableException(Unavailable, ex);
+            throw new ServiceUnavailableException(CattleApiConstants.Unavailable, ex);
         }
         catch (RestResponseException ex) when (ex.IsNotFound())
         {
@@ -103,22 +110,27 @@ public sealed partial class UserLookupService : IUserLookupService
 
         try
         {
-            details = await strategyFactory.BuildRestStrategy()
-                .WithActionDescription(actionDescription)
-                .WithResourceUrl($"{ApiVersion}/users")
+            details = await circuitBreakerStrategyFactory
+                .BuildCircuitBreakerStrategy()
+                .WithCircuitKey("ensure-user-account-in-cattle-api")
                 .WithCancellationToken(cancellationToken)
-                .WithTimeout(options.CreateUserTimeout)
-                .WithPost()
-                .WithPayload(payload)
-                .ExecuteAndTransform<CattleApiUserDetails, UserDetails>(user => ToUserDetails(subject, user));
+                .WithAction(async ct => await restStrategyFactory.BuildRestStrategy()
+                    .WithActionDescription(actionDescription)
+                    .WithResourceUrl($"{CattleApiConstants.ApiVersion}/users")
+                    .WithCancellationToken(ct)
+                    .WithTimeout(options.CreateUserTimeout)
+                    .WithPost()
+                    .WithPayload(payload)
+                    .ExecuteAndTransform<CattleApiUserDetails, UserDetails>(user => ToUserDetails(subject, user)))
+                .Execute<UserDetails>();
 
             LogCreatedUser(details.Cphs.Count);
         }
-        catch (RestRequestException ex) when (IsUnreachable(ex, cancellationToken))
+        catch (RestRequestException ex) when (ex.IsUnreachable(cancellationToken))
         {
             LogCattleApiUnreachable(actionDescription, ex);
 
-            throw new ServiceUnavailableException(Unavailable, ex);
+            throw new ServiceUnavailableException(CattleApiConstants.Unavailable, ex);
         }
         catch (RestResponseException ex) when (ex.IsBadRequest())
         {

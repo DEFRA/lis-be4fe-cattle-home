@@ -62,7 +62,7 @@ public class Program
         builder.Host.UseSerilog(CdpLogging.Configuration);
         builder.Services.AddProblemDetails();
         builder.Services.AddExceptionHandler<ApiExceptionHandler>();
-        builder.Services.AddStrategyFramework();
+
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -120,9 +120,8 @@ public class Program
         // Strategies SDK REST client, registered before the factory so it carries header propagation
         // (x-cdp-request-id) to the cattle API.
         services.AddHttpClient<IRestHttpClient, RestHttpClient>().AddHeaderPropagation();
-        services.AddRestStrategyFactory<CattleLookupService>();
-        services.AddRestStrategyFactory<HoldingLookupService>();
-        services.AddRestStrategyFactory<UserLookupService>();
+
+        services.AddStrategies();
 
         services.AddSingleton<IExternalDataCacheRepository, MongoExternalDataCacheRepository>();
         services.AddSingleton<ICachedDataService, CachedDataService>();
@@ -161,7 +160,8 @@ public class Program
                 {
                     Title = "Cattle Home API",
                     Version = "v1",
-                    Description = "BE4FE API surface for the cattle-home Node application, including cached CPH, cattle list, and cattle detail lookups.",
+                    Description =
+                        "BE4FE API surface for the cattle-home Node application, including cached CPH, cattle list, and cattle detail lookups.",
                 };
 
                 return Task.CompletedTask;
