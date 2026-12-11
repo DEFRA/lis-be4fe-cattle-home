@@ -6,7 +6,7 @@ namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 
 using System.Net;
 using System.Text;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Models.Responses;
@@ -14,6 +14,7 @@ using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Microsoft.AspNetCore.HeaderPropagation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -63,6 +64,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
         // Assert
         factory.HoldingClient.LastCph.ShouldBe("AB/123/4567");
         factory.HoldingClient.LastQuery.ShouldNotBeNull().IsEmpty.ShouldBeTrue();
+
         result.Source.ShouldBe("cattle-api");
         result.CachedUntilUtc.ShouldBeNull();
         result.Data.Count.ShouldBe(2);
@@ -76,8 +78,10 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Act and Assert
         var exception = Should.Throw<InvalidOperationException>(() => CreateClient(apiKey: apiKey));
+
         exception.Message.ShouldContain("CattleApi:ApiKey");
         handler.Requests.ShouldBeEmpty();
+
         return Task.CompletedTask;
     }
 
@@ -86,8 +90,10 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Act and Assert
         var exception = Should.Throw<InvalidOperationException>(() => CreateClient(baseUrl: string.Empty));
+
         exception.Message.ShouldContain("CattleApi:BaseUrl");
         handler.Requests.ShouldBeEmpty();
+
         return Task.CompletedTask;
     }
 
@@ -96,7 +102,9 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.BadRequest, """{"title":"Bad Request","status":400}""");
+
         var client = CreateClient();
+
         var act = () =>
             client.GetCattleForCphAsync("2/1/1", new CattleSearchQuery(), TestContext.Current.CancellationToken);
 
@@ -109,6 +117,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, TwoCattle);
+
         var client = CreateClient();
 
         // Act
@@ -130,6 +139,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, "[]");
+
         var client = CreateClient();
 
         // Act
@@ -140,6 +150,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
 
         // Assert
         handler.Requests.ShouldHaveSingleItem().RequestUri!.Query.ShouldBe("?earTag=UK2000&breed=AA&sex=female");
+
         cattle.ShouldBeEmpty();
     }
 
@@ -148,6 +159,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, TwoCattle);
+
         var client = CreateClient();
 
         // Act
@@ -178,7 +190,9 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.NotFound, """{"title":"Not Found","status":404}""");
+
         var client = CreateClient();
+
         var act = () =>
             client.GetCattleForCphAsync("22/050/0050", new CattleSearchQuery(), TestContext.Current.CancellationToken);
 
@@ -191,6 +205,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, OakfieldAnimal);
+
         var client = CreateClient(apiKey: "test-key");
 
         // Act
@@ -198,6 +213,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
 
         // Assert
         var request = handler.Requests.ShouldHaveSingleItem();
+
         request.Method.ShouldBe(HttpMethod.Get);
         request.RequestUri!.ToString().ShouldBe("http://cattle-api.test/v1/cattle/UK200000000001");
         request.Headers.GetValues("x-api-key").ShouldBe(["test-key"]);
@@ -208,6 +224,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, OakfieldAnimal);
+
         var client = CreateClient();
 
         // Act
@@ -251,6 +268,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, OakfieldAnimal);
+
         var client = CreateClient();
 
         // Act
@@ -266,6 +284,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, OakfieldAnimal);
+
         var client = CreateClient();
 
         // Act
@@ -281,11 +300,13 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.NotFound, """{"title":"Not Found","status":404}""");
+
         var client = CreateClient();
 
         // Act and Assert
         var exception = await Should.ThrowAsync<CattleNotFoundException>(() =>
             client.GetCattleDetailsAsync("UK999999999999", TestContext.Current.CancellationToken));
+
         exception.EarTag.ShouldBe("UK999999999999");
     }
 
@@ -294,7 +315,9 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.Unauthorized, """{"title":"Unauthorized","status":401}""");
+
         var client = CreateClient();
+
         var act = () => client.GetCattleDetailsAsync("UK200000000001", TestContext.Current.CancellationToken);
 
         // Act and Assert
@@ -308,10 +331,12 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         var client = CreateClient();
+
         var act = () => client.GetCattleDetailsAsync(earTag, TestContext.Current.CancellationToken);
 
         // Act and Assert
         await Should.ThrowAsync<ArgumentException>(act);
+
         handler.Requests.ShouldBeEmpty();
     }
 
@@ -321,7 +346,9 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.FailWith(new HttpRequestException("Connection refused (cattle-api.test:80)"));
+
         var client = CreateClient();
+
         var act = () => Call(client, call, TestContext.Current.CancellationToken);
 
         // Act and Assert
@@ -340,24 +367,28 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
         handler.FailWith(new HttpRequestException("Connection refused"));
         handler.FailWith(new HttpRequestException("Connection refused"));
 
-        var options = new CattleApiOptions
+        var options = new CattleApiOptions { BaseUrl = "http://cattle-api.test/", ApiKey = "key", };
+
+        var circuitBreakerOptions = new CircuitBreakerOptions
         {
-            BaseUrl = "http://cattle-api.test/",
-            ApiKey = "key",
-            Animals = new CircuitBreakerOptions
-            {
-                CircuitBreakerConsecutiveFailureThreshold = 2, CircuitBreakerDurationOfBreak = 30000,
-            },
+            ConsecutiveFailureThreshold = 2, DurationOfBreakMs = 30000,
         };
 
-        var factories = LookupTestSupport.CreateStrategyFactories<CattleLookupService>(options, handler);
+        var factories = LookupTestSupport.CreateStrategyFactories<CattleLookupService>(
+            options, handler, circuitBreakerOptions);
 
-        CattleLookupService CreateCallClient() => new(
-            new NoCache(),
-            LookupTestSupport.CreateStrategyFactories<CattleLookupService>(options, handler).RestFactory,
-            factories.CircuitBreaker,
-            options,
-            NullLogger<CattleLookupService>.Instance);
+        CattleLookupService CreateCallClient()
+        {
+            var restFactory = LookupTestSupport.CreateStrategyFactories<CattleLookupService>(
+                options, handler, circuitBreakerOptions).RestFactory;
+
+            return new CattleLookupService(
+                new NoCache(),
+                restFactory,
+                factories.CircuitBreaker,
+                options,
+                NullLogger<CattleLookupService>.Instance);
+        }
 
         var otherCall = call == "cattle search" ? "cattle details" : "cattle search";
 
@@ -416,12 +447,16 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
+
         await cancellation.CancelAsync();
+
         handler.FailWith(new TaskCanceledException("The operation was canceled.", null, cancellation.Token));
+
         var client = CreateClient();
 
         // Act and Assert
         var exception = await Should.ThrowAsync<Exception>(() => Call(client, call, cancellation.Token));
+
         exception.ShouldNotBeOfType<ServiceUnavailableException>();
     }
 
@@ -436,11 +471,14 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
             "cattle details" => OakfieldAnimal,
             _ => "{}",
         };
+
         handler.RespondWith(HttpStatusCode.OK, response);
+
         var options = new CattleApiOptions
         {
             BaseUrl = "http://cattle-api.test/", ApiKey = "key", SearchCattleTimeout = 13, GetCattleDetailsTimeout = 14,
         };
+
         var client = CreateClient(options);
 
         // Act
@@ -455,10 +493,12 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWith(HttpStatusCode.OK, TwoCattle);
+
         var options = new CattleApiOptions
         {
             BaseUrl = "http://cattle-api.test/", ApiKey = "key", SearchCattleTimeout = 3456,
         };
+
         var client = CreateClient(options);
 
         // Act
@@ -482,6 +522,7 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
         {
             BaseUrl = "http://cattle-api.test/", ApiKey = "key", GetCattleDetailsTimeout = 4567,
         };
+
         var client = CreateClient(options);
 
         // Act
@@ -498,10 +539,12 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
     {
         // Arrange
         handler.RespondWithDelay(TimeSpan.FromMilliseconds(500), HttpStatusCode.OK, "{}");
+
         var options = new CattleApiOptions
         {
             BaseUrl = "http://cattle-api.test/", ApiKey = "key", SearchCattleTimeout = 10, GetCattleDetailsTimeout = 10,
         };
+
         var client = CreateClient(options);
 
         // Act and Assert
@@ -531,7 +574,9 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
                                                }
                                              }
                                              """;
+
         handler.RespondWith(HttpStatusCode.OK, sparseAnimalWithDeath);
+
         var client = CreateClient();
 
         // Act
@@ -576,7 +621,9 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
                                           }
                                         ]
                                         """;
+
         handler.RespondWith(HttpStatusCode.OK, sparseCattleList);
+
         var client = CreateClient();
 
         // Act
@@ -587,12 +634,16 @@ public sealed class CattleLookupServiceTest : LookupTestSupport
 
         // Assert
         cattle.Count.ShouldBe(2);
+
         var first = cattle[0];
+
         first.Eartag.ShouldBe(string.Empty);
         first.Breed.ShouldBe("Hereford");
         first.Sex.ShouldBe(string.Empty);
         first.Status.ShouldBe(string.Empty);
+
         var second = cattle[1];
+
         second.Breed.ShouldBe(string.Empty);
     }
 
