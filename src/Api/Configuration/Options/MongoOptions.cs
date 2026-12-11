@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Livestock.Be4Fe.Api.Configuration;
+namespace Defra.Livestock.Be4Fe.Api.Configuration.Options;
 
 using System.ComponentModel.DataAnnotations;
 

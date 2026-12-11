@@ -4,6 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Configuration;
 
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,8 +29,12 @@ public static class AuthenticationConfiguration
     {
         services.AddOptions<ApiKeyAuthenticationOptions>(ApiKeyAuthenticationOptions.SchemeName)
             .Bind(configuration.GetSection(ApiKeyAuthenticationOptions.SectionName));
+
         services.AddAuthentication()
-            .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationOptions.SchemeName, null);
+            .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
+                ApiKeyAuthenticationOptions.SchemeName,
+                null);
+
         services.AddAuthorizationBuilder()
             .AddPolicy(AuthPolicyConstants.ServiceToService, policy => policy
                 .AddAuthenticationSchemes(ApiKeyAuthenticationOptions.SchemeName)
@@ -48,8 +53,13 @@ public static class AuthenticationConfiguration
         where TBuilder : IEndpointConventionBuilder
     {
         builder.RequireAuthorization(AuthPolicyConstants.ServiceToService);
+
         builder.Add(endpoint => endpoint.Metadata.Add(
-            new ProducesResponseTypeMetadata(StatusCodes.Status401Unauthorized, typeof(ProblemDetails), ["application/problem+json"])));
+            new ProducesResponseTypeMetadata(
+                StatusCodes.Status401Unauthorized,
+                typeof(ProblemDetails),
+                ["application/problem+json"])));
+
         return builder;
     }
 
@@ -65,6 +75,7 @@ public static class AuthenticationConfiguration
         {
             document.Components ??= new OpenApiComponents();
             document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+
             document.Components.SecuritySchemes[ApiKeyAuthenticationOptions.SchemeName] = new OpenApiSecurityScheme
             {
                 Type = SecuritySchemeType.ApiKey,
@@ -72,6 +83,7 @@ public static class AuthenticationConfiguration
                 Name = new ApiKeyAuthenticationOptions().HeaderName,
                 Description = "Service-to-service API key (interim until AWS STS).",
             };
+
             return Task.CompletedTask;
         });
 
@@ -80,12 +92,14 @@ public static class AuthenticationConfiguration
             var requiresAuthorization = context.Description.ActionDescriptor.EndpointMetadata
                 .OfType<IAuthorizeData>()
                 .Any();
+
             if (requiresAuthorization)
             {
                 operation.Security ??= [];
                 operation.Security.Add(new OpenApiSecurityRequirement
                 {
-                    [new OpenApiSecuritySchemeReference(ApiKeyAuthenticationOptions.SchemeName, context.Document)] = [],
+                    [new OpenApiSecuritySchemeReference(ApiKeyAuthenticationOptions.SchemeName, context.Document)] =
+                        [],
                 });
             }
 

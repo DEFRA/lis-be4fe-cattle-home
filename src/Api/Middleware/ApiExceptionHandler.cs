@@ -59,11 +59,12 @@ public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> log
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, Http403UnauthorizedAccessDescription,
                 Http403UnauthorizedAccessUrl),
             NotFoundException or HoldingNotFoundException or CattleNotFoundException or UserNotFoundException
+                or EarTagNotFoundException
                 => (StatusCodes.Status404NotFound, Http404NotFoundDescription, Http404NotFoundUrl),
             EntityNotFoundException => (StatusCodes.Status404NotFound, Http404NotFoundDescription, Http404NotFoundUrl),
             ExistenceRuleException => (StatusCodes.Status404NotFound, Http404NotFoundDescription, Http404NotFoundUrl),
-            ConflictException or UserConflictException => (StatusCodes.Status409Conflict, Http409ConflictDescription,
-                Http409ConflictUrl),
+            ConflictException or UserConflictException
+                => (StatusCodes.Status409Conflict, Http409ConflictDescription, Http409ConflictUrl),
             ConflictRuleException => (StatusCodes.Status409Conflict, Http409ConflictDescription, Http409ConflictUrl),
             ServiceUnavailableException => (StatusCodes.Status503ServiceUnavailable,
                 Http503ServiceUnavailableDescription,

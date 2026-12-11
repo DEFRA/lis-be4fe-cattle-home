@@ -2,7 +2,7 @@
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Livestock.Be4Fe.Api.Configuration;
+namespace Defra.Livestock.Be4Fe.Api.Configuration.Options;
 
 public sealed class CattleApiOptions
 {
@@ -49,12 +49,12 @@ public sealed class CattleApiOptions
     public int CreateUserTimeout { get; init; } = 60_000;
 
     /// <summary>
-    /// Gets the circuit breaker options for holdings and user account queries.
+    /// Gets the timeout in milliseconds for getting ear tags issued to a holding.
     /// </summary>
-    public CircuitBreakerOptions Holdings { get; init; } = new();
+    public int GetEarTagsForHoldingTimeout { get; init; } = 60_000;
 
     /// <summary>
-    /// Gets the circuit breaker options for animal / cattle queries.
+    /// Gets the timeout in milliseconds for getting an ear tag.
     /// </summary>
-    public CircuitBreakerOptions Animals { get; init; } = new();
+    public int GetEarTagTimeout { get; init; } = 60_000;
 }

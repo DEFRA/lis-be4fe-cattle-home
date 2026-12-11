@@ -4,7 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.CattleApi.Responses;
@@ -16,28 +16,14 @@ using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
 
 /// <inheritdoc />
-public sealed partial class CattleLookupService : ICattleLookupService
+public sealed partial class CattleLookupService(
+    ICachedDataService cachedDataService,
+    IRestStrategyFactory<CattleLookupService> restStrategyFactory,
+    ICircuitBreakerStrategyFactory<CattleLookupService> circuitBreakerStrategyFactory,
+    CattleApiOptions options,
+    ILogger<CattleLookupService> logger)
+    : ICattleLookupService
 {
-    private readonly ICachedDataService cachedDataService;
-    private readonly IRestStrategyFactory<CattleLookupService> restStrategyFactory;
-    private readonly ICircuitBreakerStrategyFactory<CattleLookupService> circuitBreakerStrategyFactory;
-    private readonly CattleApiOptions options;
-    private readonly ILogger<CattleLookupService> logger;
-
-    public CattleLookupService(
-        ICachedDataService cachedDataService,
-        IRestStrategyFactory<CattleLookupService> restStrategyFactory,
-        ICircuitBreakerStrategyFactory<CattleLookupService> circuitBreakerStrategyFactory,
-        CattleApiOptions options,
-        ILogger<CattleLookupService> logger)
-    {
-        this.cachedDataService = cachedDataService;
-        this.restStrategyFactory = restStrategyFactory;
-        this.circuitBreakerStrategyFactory = circuitBreakerStrategyFactory;
-        this.options = options;
-        this.logger = logger;
-    }
-
     public async Task<CachedLookupResponse<CattleDetails>> GetCattleDetailsAsync(
         string cattleId,
         CancellationToken cancellationToken = default)
