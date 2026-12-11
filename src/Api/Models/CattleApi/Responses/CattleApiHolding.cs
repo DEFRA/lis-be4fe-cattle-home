@@ -1,4 +1,4 @@
-// <copyright file="CattleApiHoldingDetailed.cs" company="Defra">
+// <copyright file="CattleApiHolding.cs" company="Defra">
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
@@ -7,7 +7,7 @@ namespace Defra.Livestock.Be4Fe.Api.Models.CattleApi.Responses;
 /// <summary>
 /// The cattle API's holding detailed response (camelCase JSON).
 /// </summary>
-public sealed record CattleApiHoldingDetailed(
+public sealed record CattleApiHolding(
     string? Cph,
     string? Name,
     string? HoldingType,

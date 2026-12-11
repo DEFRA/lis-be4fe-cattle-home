@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Utils.Logging;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
 using Microsoft.AspNetCore.Authentication;
@@ -18,11 +19,11 @@ using Microsoft.Extensions.Options;
 /// is never logged or placed on the principal.
 /// </summary>
 public sealed partial class ApiKeyAuthenticationHandler(
-    IOptionsMonitor<Configuration.ApiKeyAuthenticationOptions> options,
+    IOptionsMonitor<ApiKeyAuthenticationOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
     IProblemDetailsService problemDetailsService)
-    : AuthenticationHandler<Configuration.ApiKeyAuthenticationOptions>(options, loggerFactory, encoder)
+    : AuthenticationHandler<ApiKeyAuthenticationOptions>(options, loggerFactory, encoder)
 {
     /// <summary>Gets the claim that identifies which configured key the caller presented.</summary>
     public const string ClientIdClaimType = "client_id";

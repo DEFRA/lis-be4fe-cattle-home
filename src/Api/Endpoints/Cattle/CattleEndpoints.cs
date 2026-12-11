@@ -5,6 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Endpoints.Cattle;
 
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Services;
 
@@ -17,7 +18,7 @@ public static class CattleEndpoints
             .RequireServiceToServiceAuthorization()
             .WithTags(OpenApiMetadata.Tag);
 
-        group.MapGet(Constants.RouteNames.Cattle + "/{cattleId}", GetCattleDetails)
+        group.MapGet(RouteNames.Cattle + "/{cattleId}", GetCattleDetails)
             .WithName(OpenApiMetadata.GetCattleDetails.Name)
             .WithSummary(OpenApiMetadata.GetCattleDetails.Summary)
             .WithDescription(OpenApiMetadata.GetCattleDetails.Description)

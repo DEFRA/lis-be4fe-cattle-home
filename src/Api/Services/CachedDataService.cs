@@ -5,7 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
 using System.Collections;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
 using Microsoft.Extensions.Options;
@@ -33,14 +33,16 @@ public class CachedDataService(
 
             return new CachedLookupResponse<T>
             {
-                Source = "cache",
-                CachedUntilUtc = cached.ExpiresAtUtc,
-                Data = cached.Value,
+                Source = "cache", CachedUntilUtc = cached.ExpiresAtUtc, Data = cached.Value,
             };
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Cache read failed for {CacheType} {CacheKey}. Falling back to provider.", cacheType, cacheKey);
+            logger.LogWarning(
+                ex,
+                "Cache read failed for {CacheType} {CacheKey}. Falling back to provider.",
+                cacheType,
+                cacheKey);
             return null;
         }
     }
@@ -54,12 +56,7 @@ public class CachedDataService(
     {
         if (!HasData(value))
         {
-            return new CachedLookupResponse<T>
-            {
-                Source = source,
-                CachedUntilUtc = null,
-                Data = value,
-            };
+            return new CachedLookupResponse<T> { Source = source, CachedUntilUtc = null, Data = value, };
         }
 
         var cachedUntilUtc = timeProvider.GetUtcNow().AddMinutes(cacheOptions.Value.DurationMinutes);
@@ -70,15 +67,14 @@ public class CachedDataService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Cache write failed for {CacheType} {CacheKey}. Returning provider data without cache.", cacheType, cacheKey);
+            logger.LogWarning(
+                ex,
+                "Cache write failed for {CacheType} {CacheKey}. Returning provider data without cache.",
+                cacheType,
+                cacheKey);
         }
 
-        return new CachedLookupResponse<T>
-        {
-            Source = source,
-            CachedUntilUtc = cachedUntilUtc,
-            Data = value,
-        };
+        return new CachedLookupResponse<T> { Source = source, CachedUntilUtc = cachedUntilUtc, Data = value, };
     }
 
     private static bool HasData<T>(T value)

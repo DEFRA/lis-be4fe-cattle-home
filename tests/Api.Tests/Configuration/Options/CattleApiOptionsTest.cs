@@ -1,10 +1,10 @@
-﻿// <copyright file="CattleApiOptionsTest.cs" company="Defra">
+// <copyright file="CattleApiOptionsTest.cs" company="Defra">
 // Copyright (c) Defra. All rights reserved.
 // </copyright>
 
-namespace Defra.Livestock.Be4Fe.Api.Tests.Configuration;
+namespace Defra.Livestock.Be4Fe.Api.Tests.Configuration.Options;
 
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Microsoft.Extensions.Configuration;
 
 public sealed class CattleApiOptionsTest
@@ -17,6 +17,7 @@ public sealed class CattleApiOptionsTest
 
         // Assert
         CattleApiOptions.SectionName.ShouldBe("CattleApi");
+
         options.BaseUrl.ShouldBeNull();
         options.ApiKey.ShouldBeNull();
         options.GetHoldingDetailsTimeout.ShouldBe(60000);
@@ -25,15 +26,8 @@ public sealed class CattleApiOptionsTest
         options.GetCattleDetailsTimeout.ShouldBe(60000);
         options.GetUserDetailsTimeout.ShouldBe(60000);
         options.CreateUserTimeout.ShouldBe(60000);
-
-        foreach (var circuitBreaker in new[] { options.Holdings, options.Animals })
-        {
-            circuitBreaker.CircuitBreakerConsecutiveFailureThreshold.ShouldBeNull();
-            circuitBreaker.CircuitBreakerFailureRatio.ShouldBeNull();
-            circuitBreaker.CircuitBreakerSamplingDuration.ShouldBeNull();
-            circuitBreaker.CircuitBreakerDurationOfBreak.ShouldBe(30000);
-            circuitBreaker.CircuitBreakerMinimumThroughput.ShouldBeNull();
-        }
+        options.GetEarTagsForHoldingTimeout.ShouldBe(60000);
+        options.GetEarTagTimeout.ShouldBe(60000);
     }
 
     [Fact]
@@ -50,6 +44,8 @@ public sealed class CattleApiOptionsTest
             GetCattleDetailsTimeout = 4000,
             GetUserDetailsTimeout = 5000,
             CreateUserTimeout = 6000,
+            GetEarTagsForHoldingTimeout = 7000,
+            GetEarTagTimeout = 8000,
         };
 
         // Assert
@@ -61,6 +57,8 @@ public sealed class CattleApiOptionsTest
         options.GetCattleDetailsTimeout.ShouldBe(4000);
         options.GetUserDetailsTimeout.ShouldBe(5000);
         options.CreateUserTimeout.ShouldBe(6000);
+        options.GetEarTagsForHoldingTimeout.ShouldBe(7000);
+        options.GetEarTagTimeout.ShouldBe(8000);
     }
 
     [Fact]
@@ -77,16 +75,8 @@ public sealed class CattleApiOptionsTest
             ["CattleApi:GetCattleDetailsTimeout"] = "45000",
             ["CattleApi:GetUserDetailsTimeout"] = "55000",
             ["CattleApi:CreateUserTimeout"] = "65000",
-            ["CattleApi:Holdings:CircuitBreakerConsecutiveFailureThreshold"] = "6",
-            ["CattleApi:Holdings:CircuitBreakerFailureRatio"] = "0.6",
-            ["CattleApi:Holdings:CircuitBreakerSamplingDuration"] = "31000",
-            ["CattleApi:Holdings:CircuitBreakerDurationOfBreak"] = "32000",
-            ["CattleApi:Holdings:CircuitBreakerMinimumThroughput"] = "11",
-            ["CattleApi:Animals:CircuitBreakerConsecutiveFailureThreshold"] = "7",
-            ["CattleApi:Animals:CircuitBreakerFailureRatio"] = "0.7",
-            ["CattleApi:Animals:CircuitBreakerSamplingDuration"] = "33000",
-            ["CattleApi:Animals:CircuitBreakerDurationOfBreak"] = "34000",
-            ["CattleApi:Animals:CircuitBreakerMinimumThroughput"] = "12",
+            ["CattleApi:GetEarTagsForHoldingTimeout"] = "75000",
+            ["CattleApi:GetEarTagTimeout"] = "85000",
         };
 
         var configuration = new ConfigurationBuilder()
@@ -107,15 +97,7 @@ public sealed class CattleApiOptionsTest
         options.GetCattleDetailsTimeout.ShouldBe(45000);
         options.GetUserDetailsTimeout.ShouldBe(55000);
         options.CreateUserTimeout.ShouldBe(65000);
-        options.Holdings.CircuitBreakerConsecutiveFailureThreshold.ShouldBe(6);
-        options.Holdings.CircuitBreakerFailureRatio.ShouldBe(0.6);
-        options.Holdings.CircuitBreakerSamplingDuration.ShouldBe(31000);
-        options.Holdings.CircuitBreakerDurationOfBreak.ShouldBe(32000);
-        options.Holdings.CircuitBreakerMinimumThroughput.ShouldBe(11);
-        options.Animals.CircuitBreakerConsecutiveFailureThreshold.ShouldBe(7);
-        options.Animals.CircuitBreakerFailureRatio.ShouldBe(0.7);
-        options.Animals.CircuitBreakerSamplingDuration.ShouldBe(33000);
-        options.Animals.CircuitBreakerDurationOfBreak.ShouldBe(34000);
-        options.Animals.CircuitBreakerMinimumThroughput.ShouldBe(12);
+        options.GetEarTagsForHoldingTimeout.ShouldBe(75000);
+        options.GetEarTagTimeout.ShouldBe(85000);
     }
 }

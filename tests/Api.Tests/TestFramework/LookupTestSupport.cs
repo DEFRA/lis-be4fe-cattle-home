@@ -4,19 +4,23 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Repositories.Caching;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
+using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
 using Defra.Livestock.Sdk.Strategies.Operations;
 using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -36,27 +40,20 @@ public abstract class LookupTestSupport
     public static (IRestStrategyFactory<T> RestFactory, ICircuitBreakerStrategyFactory<T> CircuitBreaker)
         CreateStrategyFactories<T>(
             CattleApiOptions options,
-            HttpMessageHandler handler)
+            HttpMessageHandler handler,
+            CircuitBreakerOptions? circuitBreakerOptions = null)
         where T : class
     {
         var services = new ServiceCollection();
         services.AddLogging();
 
-        var cattleApiOptions = new CattleApiOptions
-        {
-            BaseUrl = options.BaseUrl,
-            ApiKey = options.ApiKey,
-            Holdings = WithTestThreshold(options.Holdings),
-            Animals = WithTestThreshold(options.Animals),
-        };
-
-        services.AddSingleton(Options.Create(cattleApiOptions));
+        services.AddSingleton(Options.Create(options));
+        AddLookupOptions<T>(services, WithTestThreshold(circuitBreakerOptions ?? new CircuitBreakerOptions()));
+        services.ConfigureStrategies();
         services.AddSingleton<IRestHttpClient>(
             new RestHttpClient(
                 new HttpClient(handler),
                 NullLogger<RestHttpClient>.Instance));
-
-        services.AddStrategies();
 
         var provider = services.BuildServiceProvider();
 
@@ -69,10 +66,38 @@ public abstract class LookupTestSupport
         System.Text.Encoding.UTF8,
         "application/json");
 
+    protected static ICachedDataService CreateCachedDataService() => new CachedDataService(
+        new InMemoryExternalDataCacheRepository(),
+        Options.Create(new CachingOptions { DurationMinutes = 5 }),
+        TimeProvider.System,
+        NullLogger<CachedDataService>.Instance);
+
     private static CircuitBreakerOptions WithTestThreshold(CircuitBreakerOptions options) =>
-        options.CircuitBreakerConsecutiveFailureThreshold is > 0 || options.CircuitBreakerFailureRatio is > 0
+        options.ConsecutiveFailureThreshold is > 0 || options.FailureRatio is > 0
             ? options
-            : new CircuitBreakerOptions { CircuitBreakerConsecutiveFailureThreshold = 5 };
+            : new CircuitBreakerOptions { ConsecutiveFailureThreshold = 5 };
+
+    private static void AddLookupOptions<T>(IServiceCollection services, CircuitBreakerOptions circuitBreakers)
+        where T : class
+    {
+        if (typeof(T) == typeof(CattleLookupService))
+        {
+            services.AddSingleton(Options.Create(new CattleLookupOptions { CircuitBreakers = circuitBreakers }));
+        }
+        else if (typeof(T) == typeof(HoldingLookupService) || typeof(T) == typeof(UserLookupService))
+        {
+            services.AddSingleton(Options.Create(new HoldingLookupOptions { CircuitBreakers = circuitBreakers }));
+        }
+        else if (typeof(T) == typeof(EarTagLookupService))
+        {
+            services.AddSingleton(Options.Create(new EarTagLookupOptions { CircuitBreakers = circuitBreakers }));
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                $"No lookup options are registered for service '{typeof(T).Name}'.");
+        }
+    }
 
     protected sealed class LookupTestFactory : WebApplicationFactory<Program>
     {
@@ -111,6 +136,10 @@ public abstract class LookupTestSupport
             CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
+            var requestBody = request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            fixture.RecordRequest(request.Method, uri, requestBody);
             var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
                 .Select(Uri.UnescapeDataString).ToArray();
             var query = QueryHelpers.ParseQuery(uri.Query);
@@ -125,6 +154,17 @@ public abstract class LookupTestSupport
                             SerializerOptions,
                             cancellationToken);
                     result = await fixture.CreateUserAsync(claims!, cancellationToken);
+                }
+                else if (segments is [_, "holdings", _, _, _, "ear-tags"])
+                {
+                    result = await fixture.GetEarTagsForHoldingAsync(
+                        string.Join("/", segments.Skip(2).Take(3)),
+                        query.GetValueOrDefault("status").FirstOrDefault(),
+                        cancellationToken);
+                }
+                else if (segments is [_, "ear-tags", _])
+                {
+                    result = await fixture.GetEarTagAsync(segments[2], cancellationToken);
                 }
                 else if (segments.Length == 3 && segments[1] == "users")
                 {
@@ -174,7 +214,7 @@ public abstract class LookupTestSupport
                         result = await fixture.GetHoldingDetailsAsync(cph, cancellationToken);
                     }
                 }
-                else if (segments.Length == 3 && segments[1] == "cattle")
+                else if (segments is [_, "cattle", _])
                 {
                     var cattle = await fixture.GetCattleDetailsAsync(segments[2], cancellationToken);
                     result = new
@@ -205,7 +245,7 @@ public abstract class LookupTestSupport
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) };
             }
             catch (Exception exception) when (exception is UserNotFoundException or HoldingNotFoundException
-                                                  or CattleNotFoundException)
+                                                  or CattleNotFoundException or EarTagNotFoundException)
             {
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
@@ -243,6 +283,70 @@ public abstract class LookupTestSupport
         public int UserDetailCallCount { get; private set; }
 
         public CreateUserRequest? LastCreateUserRequest { get; private set; }
+
+        public string? LastCattleApiUri { get; private set; }
+
+        public HttpMethod? LastCattleApiMethod { get; private set; }
+
+        public string? LastCattleApiRequestBody { get; private set; }
+
+        public string? LastEarTagStatus { get; private set; }
+
+        public int EarTagListCallCount { get; private set; }
+
+        public int EarTagDetailCallCount { get; private set; }
+
+        public void RecordRequest(HttpMethod method, Uri uri, string? requestBody)
+        {
+            LastCattleApiMethod = method;
+            LastCattleApiUri = uri.AbsoluteUri;
+            LastCattleApiRequestBody = requestBody;
+        }
+
+        public Task<List<EarTagSummary>> GetEarTagsForHoldingAsync(
+            string cph,
+            string? status,
+            CancellationToken cancellationToken = default)
+        {
+            LastCph = cph;
+            LastEarTagStatus = status;
+            EarTagListCallCount++;
+
+            if (status is not (null or "NEW" or "USED" or "CANCELLED" or "DEAD"))
+            {
+                throw new ArgumentException("The cattle API rejected the ear-tag status.", nameof(status));
+            }
+
+            if (cph.StartsWith("99/", StringComparison.Ordinal))
+            {
+                throw new HoldingNotFoundException(cph);
+            }
+
+            var tags = new List<EarTagSummary>
+            {
+                new() { Tag = "UK123", Status = "NEW" },
+                new() { Tag = "UK124", Status = "USED" },
+            };
+            return Task.FromResult(status is null ? tags : tags.Where(tag => tag.Status == status).ToList());
+        }
+
+        public Task<EarTagDetails> GetEarTagAsync(string tag, CancellationToken cancellationToken = default)
+        {
+            LastEarTag = tag;
+            EarTagDetailCallCount++;
+
+            if (tag.StartsWith("UNKNOWN", StringComparison.Ordinal))
+            {
+                throw new EarTagNotFoundException(tag);
+            }
+
+            if (tag.StartsWith("UNAVAILABLE", StringComparison.Ordinal))
+            {
+                throw new ServiceUnavailableException("The ear-tag service is temporarily unavailable.");
+            }
+
+            return Task.FromResult(CreateEarTagDetails(tag));
+        }
 
         public Task<UserDetails> CreateUserAsync(
             CreateUserRequest request,
@@ -462,6 +566,23 @@ public abstract class LookupTestSupport
                 SireTag = "UK200000000099",
             });
         }
+
+        private static EarTagDetails CreateEarTagDetails(
+            string tag,
+            string status = "NEW",
+            bool isAvailable = true) => new()
+            {
+                Tag = tag,
+                Cph = "22/001/0001",
+                Status = status,
+                IsAvailable = isAvailable,
+                Herd = "Oakfield",
+                OrderType = "Primary",
+                OrderDate = DateTimeOffset.Parse("2024-01-02T03:04:05+00:00", CultureInfo.InvariantCulture),
+                StatusReason = null,
+                StatusChangedBy = null,
+                ReprintCount = 2,
+            };
     }
 
     private sealed class InMemoryExternalDataCacheRepository : IExternalDataCacheRepository
@@ -486,7 +607,8 @@ public abstract class LookupTestSupport
 
             return Task.FromResult<CacheLookupResult<T>?>(new CacheLookupResult<T>
             {
-                Value = value!, ExpiresAtUtc = entry.ExpiresAtUtc,
+                Value = value!,
+                ExpiresAtUtc = entry.ExpiresAtUtc,
             });
         }
 

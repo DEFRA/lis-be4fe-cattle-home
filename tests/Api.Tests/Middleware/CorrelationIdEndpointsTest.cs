@@ -6,7 +6,7 @@ namespace Defra.Livestock.Be4Fe.Api.Tests.Middleware;
 
 using System.Net;
 using System.Text.Json;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.MetaData;
 using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
@@ -17,15 +17,9 @@ using Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// Proves the production pipeline enforces x-cdp-request-id on every /api endpoint and leaves health and OpenAPI alone.
 /// </summary>
-public sealed class CorrelationIdEndpointsTest : IClassFixture<CorrelationIdEndpointsTest.KeyedFactory>
+public sealed class CorrelationIdEndpointsTest(CorrelationIdEndpointsTest.KeyedFactory factory)
+    : IClassFixture<CorrelationIdEndpointsTest.KeyedFactory>
 {
-    private readonly KeyedFactory factory;
-
-    public CorrelationIdEndpointsTest(KeyedFactory factory)
-    {
-        this.factory = factory;
-    }
-
     [Fact]
     public void EveryApiEndpointRequiresTheCorrelationId()
     {
@@ -48,6 +42,7 @@ public sealed class CorrelationIdEndpointsTest : IClassFixture<CorrelationIdEndp
     {
         // Arrange
         var client = factory.CreateClient();
+
         client.DefaultRequestHeaders.Add(RequestHeaderNames.ApiKey, TestAuthentication.ApiKey);
 
         // Act
@@ -55,9 +50,12 @@ public sealed class CorrelationIdEndpointsTest : IClassFixture<CorrelationIdEndp
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
         using var document =
             JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
         var error = document.RootElement.GetProperty("error");
+
         error.GetProperty("code").GetString().ShouldBe("missing_header");
         error.GetProperty("details").GetProperty("header").GetString().ShouldBe(RequestHeaderNames.CdpRequestId);
     }

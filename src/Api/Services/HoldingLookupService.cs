@@ -4,7 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Services;
 
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.CattleApi.Responses;
@@ -16,25 +16,13 @@ using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
 
 /// <inheritdoc />
-public sealed partial class HoldingLookupService : IHoldingLookupService
+public sealed partial class HoldingLookupService(
+    IRestStrategyFactory<HoldingLookupService> restStrategyFactory,
+    ICircuitBreakerStrategyFactory<HoldingLookupService> circuitBreakerStrategyFactory,
+    CattleApiOptions options,
+    ILogger<HoldingLookupService> logger)
+    : IHoldingLookupService
 {
-    private readonly IRestStrategyFactory<HoldingLookupService> restStrategyFactory;
-    private readonly ICircuitBreakerStrategyFactory<HoldingLookupService> circuitBreakerStrategyFactory;
-    private readonly CattleApiOptions options;
-    private readonly ILogger<HoldingLookupService> logger;
-
-    public HoldingLookupService(
-        IRestStrategyFactory<HoldingLookupService> restStrategyFactory,
-        ICircuitBreakerStrategyFactory<HoldingLookupService> circuitBreakerStrategyFactory,
-        CattleApiOptions options,
-        ILogger<HoldingLookupService> logger)
-    {
-        this.restStrategyFactory = restStrategyFactory;
-        this.circuitBreakerStrategyFactory = circuitBreakerStrategyFactory;
-        this.options = options;
-        this.logger = logger;
-    }
-
     public async Task<CachedLookupResponse<HoldingDetailed>> GetHoldingDetailsAsync(
         string cph,
         CancellationToken cancellationToken = default)
@@ -61,7 +49,7 @@ public sealed partial class HoldingLookupService : IHoldingLookupService
                     .WithCancellationToken(ct)
                     .WithTimeout(options.GetHoldingDetailsTimeout)
                     .WithGet()
-                    .ExecuteAndTransform<CattleApiHoldingDetailed, HoldingDetailed>(holding =>
+                    .ExecuteAndTransform<CattleApiHolding, HoldingDetailed>(holding =>
                         ToHoldingDetails(segments, holding)))
                 .Execute<HoldingDetailed>();
 
@@ -147,7 +135,7 @@ public sealed partial class HoldingLookupService : IHoldingLookupService
     }
 
 #pragma warning disable SA1204
-    private static HoldingDetailed ToHoldingDetails(CphSegments cphSegments, CattleApiHoldingDetailed holdingDetailed)
+    private static HoldingDetailed ToHoldingDetails(CphSegments cphSegments, CattleApiHolding holdingDetailed)
 #pragma warning restore SA1204
     {
         ArgumentNullException.ThrowIfNull(holdingDetailed);
