@@ -28,8 +28,10 @@ hub (front-office or back-office) → lis-apps-cattle-home → this API → lis-
   `Defra.Livestock.Sdk.Api.Strategies` package. Each call carries the `x-api-key` header from
   `CattleApi__ApiKey` and the caller's `x-cdp-request-id`. The call goes straight over the internal CDP
   network, without the outbound proxy. This API does not send or check an AWS STS service token.
-- Data store: MongoDB (database `lis-be4fe-cattle-home`) holds cached cattle details, kept for
-  `Cache__DurationMinutes` minutes. Holding, cattle list and user lookups are not cached.
+- Data store: MongoDB (database `lis-be4fe-cattle-home`) holds cached cattle details and ear-tag lookups, kept for
+  `Cache__DurationMinutes` minutes. Ear-tag lists are cached separately by holding and status; empty lists are not
+  cached. Ear-tag changes made upstream may not appear until the cached entry expires. Holding, cattle list and user
+  lookups are not cached.
 
 Cattle details come from CADS through `lis-api-cattle`, which does not return the holding. So `cph` is
 null and `sire_name` is not supplied until the upstream contract carries them.
@@ -58,6 +60,8 @@ Paths under `/api` need the `x-api-key` and `x-cdp-request-id` headers.
 | `GET /api/cphs?search=&page=&pageSize=&sort=&order=` | Paged search of holdings in KRDS |
 | `GET /api/cphs/{county}/{parish}/{holding}/cattle?eartag=&breed=&sex=` | Live cattle on a CPH, optionally filtered |
 | `GET /api/cattle/{cattleId}` | Cattle details, from the MongoDB cache first. `404` if the animal is unknown |
+| `GET /api/cphs/{county}/{parish}/{holding}/ear-tags?status=` | Ear tags issued to a holding, optionally filtered by status, from the cache first |
+| `GET /api/ear-tags/{tag}` | Ear-tag details, from the cache first. `404` if the tag is unknown |
 
 Errors use problem details, except for a missing `x-cdp-request-id` header (see [Correlation ID](#correlation-id)).
 Every `/api` endpoint returns `401` without a valid key, and `503` if `lis-api-cattle` cannot be reached or times out.
@@ -79,28 +83,30 @@ Change it for each request if you need to tell your calls apart in the logs.
 The SDK circuit breaker strategies wrap REST calls to `lis-api-cattle` using its HTTP failure policy. When
 captured failures reach a configured threshold, the affected circuit opens and subsequent calls fail fast rather
 than repeatedly calling an unavailable service. After the break duration, the circuit can test recovery.
-Each operation has its own circuit key, so an open circuit does not block the other operations:
+Each operation has its own circuit key, so an open circuit does not block the other operations. The lookup
+configuration sections supply settings for these circuits:
 
-- Holdings: `get-holding-from-cattle-api`, `search-holdings-from-cattle-api`.
-- Animals: `get-animal-details-from-cattle-api`, `get-animals-on-holding-from-cattle-api`.
-- Users: `get-user-account-from-cattle-api`, `ensure-user-account-in-cattle-api`.
+- `CattleLookups`: `get-animal-details-from-cattle-api`, `get-animals-on-holding-from-cattle-api`.
+- `HoldingLookups`: `get-holding-from-cattle-api`, `search-holdings-from-cattle-api`,
+  `get-user-account-from-cattle-api`, `ensure-user-account-in-cattle-api`.
+- `EarTagLookups`: `get-ear-tags-for-holding-from-cattle-api`, `get-ear-tag-from-cattle-api`.
 
-Animal operations use `CattleApi__Animals` settings; holding and user operations use `CattleApi__Holdings`
-settings. User CPH lookups share the user-details circuit. The settings and defaults below apply to both groups
-in `appsettings.json` and the Development launch profile. Replace `{group}` with `Holdings` or `Animals`:
+User CPH lookups share the user-details circuit. All three top-level sections are required and contain a nested
+`CircuitBreakers` section. The following values are configured in `appsettings.json` and the Development launch
+profile. Replace `{section}` with `CattleLookups`, `HoldingLookups` or `EarTagLookups`:
 
-| Environment variable | Purpose | Default |
+| Environment variable | Purpose | Configured value |
 |---|---|---|
-| `CattleApi__{group}__CircuitBreakerConsecutiveFailureThreshold` | Consecutive captured failures before opening | `5` |
-| `CattleApi__{group}__CircuitBreakerFailureRatio` | Failure ratio threshold within the sampling window | `0.5` |
-| `CattleApi__{group}__CircuitBreakerSamplingDuration` | Sampling window in milliseconds | `30000` |
-| `CattleApi__{group}__CircuitBreakerMinimumThroughput` | Minimum calls in the sampling window for the ratio threshold | `10` |
-| `CattleApi__{group}__CircuitBreakerDurationOfBreak` | Time the circuit remains open, in milliseconds | `30000` |
+| `{section}__CircuitBreakers__ConsecutiveFailureThreshold` | Consecutive captured failures before opening | `5` |
+| `{section}__CircuitBreakers__FailureRatio` | Failure ratio threshold within the sampling window | `0.5` |
+| `{section}__CircuitBreakers__SamplingDurationMs` | Sampling window in milliseconds | `30000` |
+| `{section}__CircuitBreakers__MinimumThroughput` | Minimum calls in the sampling window for the ratio threshold | `10` |
+| `{section}__CircuitBreakers__DurationOfBreakMs` | Time the circuit remains open, in milliseconds | `30000` |
 
-On `CircuitBreakerOptions` itself, only the break duration has a default (`30000` milliseconds); the other
-settings are unset. The strategy configuration applies the optional settings only when positive. Configure
-sampling duration and minimum throughput when using a failure ratio. Environment variables override the JSON
-settings; the Development launch profile also supplies these values.
+For example, `EarTagLookups__CircuitBreakers__DurationOfBreakMs` overrides the ear-tag break duration.
+Environment variables override the JSON settings; the Development launch profile supplies its own values.
+The old `CattleApi__Animals__CircuitBreaker...` and `CattleApi__Holdings__CircuitBreaker...` keys no longer
+configure these circuits.
 
 ### Global exception handling
 
@@ -230,7 +236,7 @@ the CDP portal for every deployed environment.
 | `ApiKeyAuthentication__Keys__0` | Secret. Key callers must send as `x-api-key`. Must equal `CATTLE_HOME_API_KEY` in `lis-apps-cattle-home` | yes | none |
 | `ApiKeyAuthentication__Keys__1` | Secret. Optional second key, so a key can be rotated without downtime | no | none |
 | `ApiKeyAuthentication__HeaderName` | Header that carries the key | no | `x-api-key` |
-| `Cache__DurationMinutes` | Minutes cattle details stay in the MongoDB cache (1 to 1440) | no | `5` |
+| `Cache__DurationMinutes` | Minutes cattle details and ear-tag lookups stay in the MongoDB cache (1 to 1440) | no | `5` |
 | `TraceHeader` | Header copied from the request to downstream calls | no | `x-cdp-request-id` |
 | `AllowedHosts` | ASP.NET allowed hosts | no | `*` |
 | `Serilog__MinimumLevel__Default` | Log level | no | `Information` |

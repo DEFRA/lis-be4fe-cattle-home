@@ -4,7 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Models.Repositories.Caching;
 using Defra.Livestock.Be4Fe.Api.Repositories.Caching;
 using Defra.Livestock.Be4Fe.Api.Services;

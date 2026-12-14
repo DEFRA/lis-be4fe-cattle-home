@@ -25,6 +25,7 @@ public sealed class CattleApiRequestHeadersTest
         var handler = new StubHttpMessageHandler().RespondWith(HttpStatusCode.OK, "[]");
         await using var factory = new HeaderCaptureFactory(handler);
         var client = factory.CreateClient();
+
         client.DefaultRequestHeaders.Add(RequestHeaderNames.CdpRequestId, "corr-12345");
         client.DefaultRequestHeaders.Add("x-api-key", "inbound-key");
 
@@ -50,6 +51,7 @@ public sealed class CattleApiRequestHeadersTest
         var handler = new StubHttpMessageHandler().RespondWith(HttpStatusCode.OK, "[]");
         await using var factory = new HeaderCaptureFactory(handler);
         var client = factory.CreateClient();
+
         client.DefaultRequestHeaders.Add("x-api-key", "inbound-key");
 
         // Act
@@ -57,8 +59,10 @@ public sealed class CattleApiRequestHeadersTest
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(
             "missing_header");
+
         handler.Requests.ShouldBeEmpty();
     }
 
@@ -73,7 +77,7 @@ public sealed class CattleApiRequestHeadersTest
 
             builder.ConfigureTestServices(services =>
             {
-                services.AddHttpClient<IRestHttpClient, RestHttpClient>()
+                services.AddHttpClient(nameof(IRestHttpClient))
                     .ConfigurePrimaryHttpMessageHandler(() => handler);
             });
         }

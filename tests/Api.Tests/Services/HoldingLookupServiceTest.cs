@@ -6,13 +6,14 @@ namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 
 using System.Net;
 using System.Text;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Microsoft.Extensions.Logging;
 
 public sealed class HoldingLookupServiceTest
@@ -613,23 +614,21 @@ public sealed class HoldingLookupServiceTest
     public async Task CircuitBreaker_OpensForFailingOperationWithoutBlockingTheOtherOperation(string call)
     {
         // Arrange
-        var options = new CattleApiOptions
+        var options = new CattleApiOptions { BaseUrl = "http://cattle-api.test/", ApiKey = "key", };
+        var circuitBreakerOptions = new CircuitBreakerOptions
         {
-            BaseUrl = "http://cattle-api.test/",
-            ApiKey = "key",
-            Holdings = new CircuitBreakerOptions
-            {
-                CircuitBreakerConsecutiveFailureThreshold = 2, CircuitBreakerDurationOfBreak = 30000,
-            },
+            ConsecutiveFailureThreshold = 2, DurationOfBreakMs = 30000,
         };
 
         handler.RespondWith(HttpStatusCode.InternalServerError);
         handler.RespondWith(HttpStatusCode.InternalServerError);
 
-        var breaker = LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(options, handler).CircuitBreaker;
+        var breaker = LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(
+            options, handler, circuitBreakerOptions).CircuitBreaker;
 
         HoldingLookupService CreateCallClient() => new(
-            LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(options, handler).RestFactory,
+            LookupTestSupport.CreateStrategyFactories<HoldingLookupService>(
+                options, handler, circuitBreakerOptions).RestFactory,
             breaker,
             options,
             new TestLogger<HoldingLookupService>());

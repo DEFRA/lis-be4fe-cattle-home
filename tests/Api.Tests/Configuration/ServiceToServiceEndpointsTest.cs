@@ -5,24 +5,19 @@
 namespace Defra.Livestock.Be4Fe.Api.Tests.Configuration;
 
 using System.Net;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
-public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServiceEndpointsTest.KeyedFactory>
+public sealed class ServiceToServiceEndpointsTest(ServiceToServiceEndpointsTest.KeyedFactory factory)
+    : IClassFixture<ServiceToServiceEndpointsTest.KeyedFactory>
 {
-    private readonly KeyedFactory factory;
-
-    public ServiceToServiceEndpointsTest(KeyedFactory factory)
-    {
-        this.factory = factory;
-    }
-
     [Fact]
     public void EveryApiEndpointRequiresTheServiceToServicePolicy()
     {
@@ -34,8 +29,13 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
 
         // Assert
         endpoints.ShouldNotBeEmpty();
+
         endpoints.ShouldAllBe(endpoint => endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
             .Any(data => data.Policy == AuthPolicyConstants.ServiceToService));
+
+        endpoints.ShouldAllBe(endpoint =>
+            endpoint.Metadata.GetOrderedMetadata<ProducesResponseTypeMetadata>()
+                .Any(metadata => metadata.StatusCode == StatusCodes.Status401Unauthorized));
     }
 
     [Theory]
@@ -43,7 +43,9 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
     [InlineData("/api/users/0b6f2f0e-3c1a-4e8e-9d4b-2f6a1c9e7d51")]
     [InlineData("/api/cphs/22/001/0001")]
     [InlineData("/api/cphs/22/001/0001/cattle")]
+    [InlineData("/api/cphs/22/001/0001/ear-tags")]
     [InlineData("/api/cattle/UK200000000001")]
+    [InlineData("/api/ear-tags/UK200000000001")]
     public async Task ApiRequestWithoutTheKeyShouldBeRejected(string path)
     {
         // Act
@@ -59,6 +61,7 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
     {
         // Arrange
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/cphs/22/001/0001");
+
         request.Headers.Add("x-api-key", "not-the-key");
 
         // Act
@@ -84,7 +87,9 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
     private HttpClient CreateCorrelatedClient()
     {
         var client = factory.CreateClient();
+
         client.DefaultRequestHeaders.Add(RequestHeaderNames.CdpRequestId, "corr-auth-test");
+
         return client;
     }
 

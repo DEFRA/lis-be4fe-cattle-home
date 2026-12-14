@@ -20,6 +20,7 @@ public sealed class ApiExceptionHandlerTest
         { new NotFoundException("missing"), StatusCodes.Status404NotFound, "Not Found" },
         { new HoldingNotFoundException("22/050/0050"), StatusCodes.Status404NotFound, "Not Found" },
         { new CattleNotFoundException("UK999999999999"), StatusCodes.Status404NotFound, "Not Found" },
+        { new EarTagNotFoundException("UK123456789012"), StatusCodes.Status404NotFound, "Not Found" },
         { new UserNotFoundException("unknown-user"), StatusCodes.Status404NotFound, "Not Found" },
         { new ConflictException("duplicate"), StatusCodes.Status409Conflict, "Conflict" },
         {
@@ -56,7 +57,9 @@ public sealed class ApiExceptionHandlerTest
             StatusCodes.Status503ServiceUnavailable, "Service Unavailable"
         },
         {
-            new ArgumentException("outer", new InvalidOperationException("wrapper", new CircuitBreakerOpenException("open"))),
+            new ArgumentException(
+                "outer",
+                new InvalidOperationException("wrapper", new CircuitBreakerOpenException("open"))),
             StatusCodes.Status503ServiceUnavailable, "Service Unavailable"
         },
         {
@@ -73,6 +76,7 @@ public sealed class ApiExceptionHandlerTest
         // Arrange
         var handler = new ApiExceptionHandler(NullLogger<ApiExceptionHandler>.Instance);
         var context = new DefaultHttpContext();
+
         context.Request.Method = HttpMethods.Get;
         context.Request.Path = "/api/test";
         context.TraceIdentifier = "trace-123";
@@ -83,12 +87,16 @@ public sealed class ApiExceptionHandlerTest
 
         // Assert
         handled.ShouldBeTrue();
+
         context.Response.StatusCode.ShouldBe(expectedStatus);
         context.Response.Body.Position = 0;
+
         using var document = await JsonDocument.ParseAsync(
             context.Response.Body,
             cancellationToken: TestContext.Current.CancellationToken);
+
         var problem = document.RootElement;
+
         problem.GetProperty("status").GetInt32().ShouldBe(expectedStatus);
         problem.GetProperty("title").GetString().ShouldBe(expectedTitle);
         problem.GetProperty("type").GetString().ShouldBe($"https://httpstatuses.com/{expectedStatus}");
@@ -106,6 +114,7 @@ public sealed class ApiExceptionHandlerTest
         // Arrange
         var handler = new ApiExceptionHandler(NullLogger<ApiExceptionHandler>.Instance);
         var context = new DefaultHttpContext();
+
         context.Request.Headers[RequestHeaderNames.CdpRequestId] = "corr-598";
         context.Response.Body = new MemoryStream();
 
@@ -115,9 +124,11 @@ public sealed class ApiExceptionHandlerTest
         // Assert
         context.Response.Headers[RequestHeaderNames.CdpRequestId].ToString().ShouldBe("corr-598");
         context.Response.Body.Position = 0;
+
         using var document = await JsonDocument.ParseAsync(
             context.Response.Body,
             cancellationToken: TestContext.Current.CancellationToken);
+
         document.RootElement.GetProperty("correlationId").GetString().ShouldBe("corr-598");
     }
 }

@@ -9,6 +9,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Endpoints.Users;
 using Defra.Livestock.Be4Fe.Api.Middleware;
 using Defra.Livestock.Be4Fe.Api.Services;
@@ -16,6 +17,7 @@ using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Be4Fe.Api.Utils.Logging;
 using Defra.Livestock.Sdk.Core.Middleware.Headers;
 using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -229,25 +231,29 @@ public class SubjectLoggingTests
         builder.Services.AddTestServiceToServiceAuthentication();
         builder.Services.AddExceptionHandler<ApiExceptionHandler>();
         builder.Services.AddTransient<CorrelationIdMiddlewareHandler>();
-
-        // The cattle API client is registered as in Program, so the SDK and HttpClient factory loggers run too.
-        builder.Services.AddHttpClient<IRestHttpClient, RestHttpClient>()
-            .ConfigurePrimaryHttpMessageHandler(() => cattleApi);
+        builder.Configuration["TraceHeader"] = RequestHeaderNames.CdpRequestId;
+        builder.Services.ConfigureHeaderPropagation(builder.Configuration);
 
         var cattleApiOptions = new CattleApiOptions
         {
             BaseUrl = CattleApiBaseUrl,
             ApiKey = nameof(SubjectLoggingTests),
-            Holdings = new CircuitBreakerOptions { CircuitBreakerConsecutiveFailureThreshold = 5 },
         };
 
         builder.Services.AddSingleton(cattleApiOptions);
         builder.Services.AddSingleton(Options.Create(cattleApiOptions));
-        builder.Services.AddStrategies();
+        builder.Services.AddSingleton(Options.Create(new HoldingLookupOptions
+        {
+            CircuitBreakers = new CircuitBreakerOptions { ConsecutiveFailureThreshold = 5 },
+        }));
+        builder.Services.ConfigureStrategies();
+        builder.Services.AddHttpClient(nameof(IRestHttpClient))
+            .ConfigurePrimaryHttpMessageHandler(() => cattleApi);
         builder.Services.AddScoped<IUserLookupService, UserLookupService>();
 
         var app = builder.Build();
         app.UseCdpRequestLogging();
+        app.UseHeaderPropagation();
         app.UseExceptionHandler();
         app.UseRouting();
         app.UseMiddleware<CorrelationIdMiddlewareHandler>();

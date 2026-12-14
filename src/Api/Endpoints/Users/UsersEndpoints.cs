@@ -5,6 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Endpoints.Users;
 
 using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Constants;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Models.Responses;
 using Defra.Livestock.Be4Fe.Api.Services;
@@ -18,7 +19,7 @@ public static class UsersEndpoints
             .RequireServiceToServiceAuthorization()
             .WithTags(OpenApiMetadata.Tag);
 
-        group.MapGet(Constants.RouteNames.Users + "/{userId}", GetUserDetails)
+        group.MapGet(RouteNames.Users + "/{userId}", GetUserDetails)
             .WithName(OpenApiMetadata.GetUserDetails.Name)
             .WithSummary(OpenApiMetadata.GetUserDetails.Summary)
             .WithDescription(OpenApiMetadata.GetUserDetails.Description)
@@ -27,7 +28,7 @@ public static class UsersEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        group.MapPost(Constants.RouteNames.Users, CreateUser)
+        group.MapPost(RouteNames.Users, CreateUser)
             .WithName(OpenApiMetadata.CreateUser.Name)
             .WithSummary(OpenApiMetadata.CreateUser.Summary)
             .WithDescription(OpenApiMetadata.CreateUser.Description)
@@ -37,7 +38,7 @@ public static class UsersEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        group.MapGet(Constants.RouteNames.Users + "/{userId}/cphs", GetCphsForUser)
+        group.MapGet(RouteNames.Users + "/{userId}/cphs", GetCphsForUser)
             .WithName(OpenApiMetadata.GetCphsForUser.Name)
             .WithSummary(OpenApiMetadata.GetCphsForUser.Summary)
             .WithDescription(OpenApiMetadata.GetCphsForUser.Description)

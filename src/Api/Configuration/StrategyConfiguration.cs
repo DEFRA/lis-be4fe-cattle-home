@@ -5,15 +5,23 @@
 namespace Defra.Livestock.Be4Fe.Api.Configuration;
 
 using System.Text.Json;
+using Defra.Livestock.Be4Fe.Api.Configuration.Base;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Sdk.Strategies;
 using Defra.Livestock.Sdk.Strategies.Operations;
+using Defra.Livestock.Sdk.Strategies.Operations.Http.Rest.Client;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Policies;
+using Microsoft.Extensions.Options;
 
 public static class StrategyConfiguration
 {
-    public static IServiceCollection AddStrategies(this IServiceCollection services)
+    public static IServiceCollection ConfigureStrategies(this IServiceCollection services)
     {
+        // Strategies SDK REST client, registered before the factories so it carries header propagation
+        // (x-cdp-request-id) to the cattle API.
+        services.AddHttpClient<IRestHttpClient, RestHttpClient>().AddHeaderPropagation();
+
         services.AddStrategyFramework();
 
         services
@@ -22,39 +30,19 @@ public static class StrategyConfiguration
             .AddRestStrategyFactory<HoldingLookupService, CattleApiOptions>((factory, context, options) =>
                 ConfigureRestStrategyFactoryForCattleApi(factory, context, options.Value))
             .AddRestStrategyFactory<UserLookupService, CattleApiOptions>((factory, context, options) =>
+                ConfigureRestStrategyFactoryForCattleApi(factory, context, options.Value))
+            .AddRestStrategyFactory<EarTagLookupService, CattleApiOptions>((factory, context, options) =>
                 ConfigureRestStrategyFactoryForCattleApi(factory, context, options.Value));
 
         services
-            .AddCircuitBreakerStrategyFactory<CattleLookupService, CattleApiOptions>((
-                    factory,
-                    context,
-                    policyFactory,
-                    options) =>
-                ConfigureCircuitBreakerStrategyFactoryForCattleApi(
-                    factory,
-                    context,
-                    policyFactory,
-                    options.Value.Animals))
-            .AddCircuitBreakerStrategyFactory<HoldingLookupService, CattleApiOptions>((
-                    factory,
-                    context,
-                    policyFactory,
-                    options) =>
-                ConfigureCircuitBreakerStrategyFactoryForCattleApi(
-                    factory,
-                    context,
-                    policyFactory,
-                    options.Value.Holdings))
-            .AddCircuitBreakerStrategyFactory<UserLookupService, CattleApiOptions>((
-                    factory,
-                    context,
-                    policyFactory,
-                    options) =>
-                ConfigureCircuitBreakerStrategyFactoryForCattleApi(
-                    factory,
-                    context,
-                    policyFactory,
-                    options.Value.Holdings));
+            .AddCircuitBreakerStrategyFactory<CattleLookupService, CattleLookupOptions>(
+                ConfigureCircuitBreakerStrategyFactoryForCattleApi)
+            .AddCircuitBreakerStrategyFactory<HoldingLookupService, HoldingLookupOptions>(
+                ConfigureCircuitBreakerStrategyFactoryForCattleApi)
+            .AddCircuitBreakerStrategyFactory<UserLookupService, HoldingLookupOptions>(
+                ConfigureCircuitBreakerStrategyFactoryForCattleApi)
+            .AddCircuitBreakerStrategyFactory<EarTagLookupService, EarTagLookupOptions>(
+                ConfigureCircuitBreakerStrategyFactoryForCattleApi);
 
         return services;
     }
@@ -89,26 +77,12 @@ public static class StrategyConfiguration
         ICircuitBreakerStrategyFactory<T> factory,
         StrategyFactoryRegistrationContext<T> context,
         ICircuitBreakerPolicyFactory policyFactory,
-        CircuitBreakerOptions options)
+        IOptions<LookupOptions> options)
         where T : class
     {
         factory
             .WithDefaultLogger(context.Logger)
             .WithDefaultPolicy(policyFactory.CreateHttpPolicy())
-            .WithDefaultDurationOfBreak(options.CircuitBreakerDurationOfBreak)
-            .When(
-                options.CircuitBreakerSamplingDuration is > 0,
-                f => f.WithDefaultSamplingDuration(options.CircuitBreakerSamplingDuration!.Value))
-            .When(
-                options.CircuitBreakerMinimumThroughput is > 0,
-                f => f.WithDefaultMinimumThroughput(options.CircuitBreakerMinimumThroughput!.Value))
-            .When(
-                options.CircuitBreakerConsecutiveFailureThreshold is > 0,
-                sf => sf.WithDefaultConsecutiveFailureThreshold(
-                    options.CircuitBreakerConsecutiveFailureThreshold!.Value))
-            .When(
-                options.CircuitBreakerFailureRatio is > 0,
-                f => f.WithDefaultFailureRatio(
-                    options.CircuitBreakerFailureRatio!.Value));
+            .WithDefaultOptions(options.Value.CircuitBreakers);
     }
 }

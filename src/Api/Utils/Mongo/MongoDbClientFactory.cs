@@ -5,7 +5,7 @@
 namespace Defra.Livestock.Be4Fe.Api.Utils.Mongo;
 
 using System.Diagnostics.CodeAnalysis;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 

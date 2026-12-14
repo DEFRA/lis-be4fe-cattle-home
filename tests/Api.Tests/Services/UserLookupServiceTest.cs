@@ -7,14 +7,14 @@ namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Defra.Livestock.Be4Fe.Api.Configuration;
+using Defra.Livestock.Be4Fe.Api.Configuration.Options;
 using Defra.Livestock.Be4Fe.Api.Exceptions;
 using Defra.Livestock.Be4Fe.Api.Models.Requests;
 using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Be4Fe.Api.Tests.TestFramework;
 using Defra.Livestock.Sdk.Core.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
-using Defra.Livestock.Sdk.Strategies.Operations;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 
 public sealed class UserLookupServiceTest
@@ -528,24 +528,26 @@ public sealed class UserLookupServiceTest
     {
         BaseUrl = "http://cattle-api.test/",
         ApiKey = "key",
-        Holdings = new CircuitBreakerOptions
-        {
-            CircuitBreakerConsecutiveFailureThreshold = 2,
-            CircuitBreakerMinimumThroughput = 2,
-            CircuitBreakerFailureRatio = 1,
-            CircuitBreakerSamplingDuration = 60000,
-            CircuitBreakerDurationOfBreak = 60000,
-        },
     };
 
     private Func<UserLookupService> CreateCircuitBreakerClients()
     {
         var options = CircuitBreakerTestOptions();
+        var circuitBreakerOptions = new CircuitBreakerOptions
+        {
+            ConsecutiveFailureThreshold = 2,
+            MinimumThroughput = 2,
+            FailureRatio = 1,
+            SamplingDurationMs = 60000,
+            DurationOfBreakMs = 60000,
+        };
 
-        var breaker = LookupTestSupport.CreateStrategyFactories<UserLookupService>(options, handler).CircuitBreaker;
+        var breaker = LookupTestSupport.CreateStrategyFactories<UserLookupService>(
+            options, handler, circuitBreakerOptions).CircuitBreaker;
 
         return () => new UserLookupService(
-            LookupTestSupport.CreateStrategyFactories<UserLookupService>(options, handler).RestFactory,
+            LookupTestSupport.CreateStrategyFactories<UserLookupService>(
+                options, handler, circuitBreakerOptions).RestFactory,
             breaker,
             options,
             NullLogger<UserLookupService>.Instance);
