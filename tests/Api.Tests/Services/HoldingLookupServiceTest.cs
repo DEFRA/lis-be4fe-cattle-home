@@ -4,6 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Tests.Services;
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using Defra.Livestock.Be4Fe.Api.Configuration.Options;
@@ -137,14 +138,14 @@ public sealed class HoldingLookupServiceTest
         details.Name.ShouldBe("Oakfield Farm");
         details.HoldingType.ShouldBe("AH");
         details.KeeperName.ShouldBe("Oakfield Farmer");
-        details.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        details.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         details.EndDate.ShouldBeNull();
         details.Active.ShouldBe(true);
         details.Address.ShouldBe(["Oakfield Farm", "Church Lane", "Shrewsbury", "Shropshire", "SY4 1AB", "England"]);
         details.CorrespondenceAddress.ShouldBe(["PO Box 1", "Shrewsbury", "SY1 1AA"]);
         var mark = details.HerdMarks.ShouldHaveSingleItem();
         mark.Mark.ShouldBe("UK 324537");
-        mark.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        mark.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         mark.EndDate.ShouldBeNull();
         mark.Species.ShouldBe(["Cattle"]);
         details.AllowedSpecies.ShouldBe(["Cattle"]);
@@ -232,7 +233,7 @@ public sealed class HoldingLookupServiceTest
         holding.Address.ShouldBe(["Oakfield Farm", "Church Lane", "Shrewsbury", "Shropshire", "SY4 1AB", "England"]);
         holding.CorrespondenceAddress.ShouldBe(["PO Box 1", "Shrewsbury", "SY1 1AA"]);
         holding.KeeperName.ShouldBe("Oakfield Farmer");
-        holding.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00"));
+        holding.StartDate.ShouldBe(DateTimeOffset.Parse("2020-01-01T00:00:00+00:00", CultureInfo.InvariantCulture));
         holding.EndDate.ShouldBeNull();
         holding.Active.ShouldBe(true);
     }
