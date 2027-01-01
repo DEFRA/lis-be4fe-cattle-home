@@ -22,7 +22,8 @@ updates:
       test:
         patterns:
           - xunit*
-          - Microsoft.Testing.*
+          - Microsoft.NET.Test.Sdk
+          - coverlet.*
           - Moq
           - NSubstitute
           - Shouldly
